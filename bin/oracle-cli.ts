@@ -2270,6 +2270,13 @@ async function runRootCommand(options: CliOptions): Promise<void> {
   if (options.generateVideo && (engine !== "browser" || !activeModel.startsWith("gemini"))) {
     throw new Error("--generate-video needs --engine browser with a Gemini model.");
   }
+  if (
+    options.generateVideo &&
+    resolvedOptions.writeOutputPath &&
+    resolvedOptions.writeOutputPath === resolveOutputPath(options.generateVideo, process.cwd())
+  ) {
+    throw new Error("--write-output must not point at the --generate-video file.");
+  }
   let selectedBrowserProfileKey: string | undefined;
   let selectedProviderReceipt:
     | ReturnType<typeof import("../src/accounts.js").providerReceiptForAccount>
