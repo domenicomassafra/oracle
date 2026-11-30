@@ -12,6 +12,7 @@ export interface GeminiExecutionModeInput {
   attachmentPaths: string[];
   generateImagePath?: string;
   editImagePath?: string;
+  generateVideoPath?: string;
 }
 
 export function selectGeminiExecutionMode(
@@ -30,6 +31,9 @@ export function selectGeminiExecutionMode(
   }
   if (input.editImagePath) {
     reasons.push("image-edit");
+  }
+  if (input.generateVideoPath) {
+    reasons.push("video-generation");
   }
 
   return reasons.length === 0 ? { mode: "dom", reasons: [] } : { mode: "http", reasons };

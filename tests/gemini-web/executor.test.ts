@@ -45,9 +45,21 @@ const saveFirstGeminiImageFromOutput = vi.fn<(...args: unknown[]) => Promise<unk
   }),
 );
 
+const waitForGeminiVideoUrl = vi.fn<(...args: unknown[]) => Promise<string>>(
+  async () => "https://contribution.usercontent.google.com/download?c=x",
+);
+const downloadGeminiVideo = vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined);
+
+const runGeminiWebOnce = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+
 vi.mock("../../src/gemini-web/client.js", () => ({
+  runGeminiWebOnce,
+  extractGeminiChatId: (raw: string) => (raw.includes("c_abc") ? "c_abc" : undefined),
   runGeminiWebWithFallback,
   saveFirstGeminiImageFromOutput,
+  waitForGeminiVideoUrl,
+  downloadGeminiVideo,
+  GEMINI_VIDEO_TOOL: 11,
 }));
 
 const getCookies = vi.fn(async () => ({
@@ -234,6 +246,74 @@ describe("gemini-web executor", () => {
       }),
     ).rejects.toThrow("fixture-stop");
     expect(transportSignal?.aborted).toBe(true);
+  });
+
+  it("generates a video with the Veo tool, waits on the chat and downloads the mp4", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    const outPath = path.join(
+      await mkdtemp(path.join(os.tmpdir(), "oracle-gemini-video-")),
+      "v.mp4",
+    );
+    runGeminiWebOnce.mockResolvedValueOnce({
+      rawResponseText: '[["wrb.fr",null,"[null,[\\"c_abc\\"]]"]]',
+      text: "",
+      thoughts: null,
+      metadata: [],
+      images: [],
+    });
+    const result = await createGeminiWebExecutor({ generateVideo: outPath })({
+      prompt: "a chisel taps an oak board",
+      attachments: [{ path: "/tmp/first-frame.png", displayPath: "first-frame.png" }],
+      config: { desiredModel: "Gemini 3 Pro", chromeProfile: "Default" },
+      log: () => {},
+    });
+    expect(runGeminiWebOnce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: "a chisel taps an oak board",
+        files: ["/tmp/first-frame.png"],
+        tool: 11,
+      }),
+    );
+    expect(waitForGeminiVideoUrl).toHaveBeenCalledWith(expect.objectContaining({ cid: "c_abc" }));
+    expect(downloadGeminiVideo).toHaveBeenCalledWith(
+      "https://contribution.usercontent.google.com/download?c=x",
+      expect.any(Object),
+      outPath,
+      expect.anything(),
+    );
+    expect(result.answerMarkdown).toContain(`Saved to: ${outPath}`);
+  });
+
+  it("refuses --generate-video together with image flags", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    runGeminiWebOnce.mockClear();
+    await expect(
+      createGeminiWebExecutor({ generateVideo: "/tmp/v.mp4", editImage: "/tmp/in.png" })({
+        prompt: "x",
+        log: () => {},
+      }),
+    ).rejects.toThrow("cannot be combined");
+    expect(runGeminiWebOnce).not.toHaveBeenCalled();
+  });
+
+  it("fails a video run that never got a chat id instead of reporting success", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    runGeminiWebOnce.mockResolvedValueOnce({
+      rawResponseText: ")]}'",
+      text: "I can't do that.",
+      thoughts: null,
+      metadata: [],
+      images: [],
+    });
+    downloadGeminiVideo.mockClear();
+    await expect(
+      createGeminiWebExecutor({ generateVideo: "/tmp/never.mp4" })({
+        prompt: "x",
+        config: { chromeProfile: "Default" },
+        log: () => {},
+      }),
+    ).rejects.toThrow("Gemini web did not start a video");
+    expect(downloadGeminiVideo).not.toHaveBeenCalled();
   });
 
   it("builds a generate-image prompt with aspect ratio and passes attachments", async () => {

@@ -108,10 +108,13 @@ generation through a metered API or silently select a paid API engine.
 - **Image-only ChatGPT replies:** Oracle 0.23.0+ recognizes assistant image
   turns that expose only `data-conversation-role`; keep the CLI at 0.23.0 or
   newer so `--generate-image` can save these replies.
-- **Video:** Oracle does not generate video. `--youtube` analyzes a YouTube
-  video through Gemini; it does not create a clip. Route T2V/I2V to the
-  established video-production workflow (for this workspace, Google Flow or
-  A2E as selected by the task).
+- **Video:** `--generate-video out.mp4` generates a Veo clip through Gemini
+  web (Gemini browser mode, local run only, not `--remote-host`): about 10 s,
+  1280x720, with audio, in 1–3 minutes. Add `--file first-frame.png` for
+  image-to-video. Each run spends one video of the account's daily allowance;
+  when it is used up Oracle fails with Gemini's "limit resets" reply instead of
+  saving a file. Check the mp4 with `ffprobe` (duration, resolution, audio).
+  `--youtube` only analyzes an existing YouTube video.
 
 The image-generation capability, not the text reasoning model's version,
 determines the route. Verify the saved image's dimensions, format and actual

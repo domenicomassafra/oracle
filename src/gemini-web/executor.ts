@@ -8,7 +8,15 @@ import type {
 import { getCookies } from "@steipete/sweet-cookie";
 import { runProviderDomFlow } from "../browser/providerDomFlow.js";
 import { delay } from "../browser/utils.js";
-import { runGeminiWebWithFallback, saveFirstGeminiImageFromOutput } from "./client.js";
+import {
+  downloadGeminiVideo,
+  extractGeminiChatId,
+  GEMINI_VIDEO_TOOL,
+  runGeminiWebOnce,
+  runGeminiWebWithFallback,
+  saveFirstGeminiImageFromOutput,
+  waitForGeminiVideoUrl,
+} from "./client.js";
 import { geminiDeepThinkDomProvider } from "../browser/providers/index.js";
 import { resolveGeminiWebModel, type GeminiWebModelId } from "./models.js";
 import type { GeminiWebOptions, GeminiWebResponse } from "./types.js";
@@ -349,11 +357,15 @@ export function createGeminiWebExecutor(
     );
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
     const editImagePath = resolveInvocationPath(geminiOptions.editImage);
+    const generateVideoPath = resolveInvocationPath(geminiOptions.generateVideo);
+    if (generateVideoPath && (generateImagePath || editImagePath)) {
+      throw new Error("--generate-video cannot be combined with --generate-image or --edit-image.");
+    }
     const outputPath = resolveInvocationPath(geminiOptions.outputPath);
     const attachmentPaths = (runOptions.attachments ?? []).map((attachment) => attachment.path);
 
     let prompt = runOptions.prompt;
-    if (geminiOptions.aspectRatio && (generateImagePath || editImagePath)) {
+    if (geminiOptions.aspectRatio && (generateImagePath || editImagePath || generateVideoPath)) {
       prompt = `${prompt} (aspect ratio: ${geminiOptions.aspectRatio})`;
     }
     if (geminiOptions.youtube) {
@@ -368,6 +380,7 @@ export function createGeminiWebExecutor(
       attachmentPaths,
       generateImagePath,
       editImagePath,
+      generateVideoPath,
     });
 
     const domClient: IGeminiExecutionClient = {
@@ -409,11 +422,13 @@ export function createGeminiWebExecutor(
             ? Math.max(1_000, runOptions.config.timeoutMs)
             : null;
 
-        const defaultTimeoutMs = geminiOptions.youtube
-          ? 240_000
-          : geminiOptions.generateImage || geminiOptions.editImage
-            ? 300_000
-            : 120_000;
+        const defaultTimeoutMs = generateVideoPath
+          ? 600_000
+          : geminiOptions.youtube
+            ? 240_000
+            : geminiOptions.generateImage || geminiOptions.editImage
+              ? 300_000
+              : 120_000;
 
         const timeoutMs = Math.min(configTimeout ?? defaultTimeoutMs, 600_000);
         const controller = new AbortController();
@@ -468,6 +483,47 @@ export function createGeminiWebExecutor(
                 `No images generated. Response text:\n${out.text || "(empty response)"}`,
               );
             }
+          } else if (generateVideoPath) {
+            // A queued Veo run answers with no candidate text, so skip the text-only success check.
+            const out = await runGeminiWebOnce({
+              prompt,
+              files: attachmentPaths,
+              model,
+              cookieMap: cookieResult.cookieMap,
+              chatMetadata: null,
+              signal: deliverySignal,
+              tool: GEMINI_VIDEO_TOOL,
+            });
+            if (out.errorCode !== undefined || out.errorMessage) {
+              throw new Error(
+                `Gemini web video request failed: ${out.errorMessage ?? `error code ${out.errorCode}`}`,
+              );
+            }
+            const cid = extractGeminiChatId(out.rawResponseText);
+            if (!cid) {
+              throw new Error(
+                `Gemini web did not start a video (no chat id). Response text:\n${out.text || "(empty response)"}`,
+              );
+            }
+            log?.(`[gemini-web] Video queued in chat ${cid}; waiting for it.`);
+            const videoUrl = await waitForGeminiVideoUrl({
+              cid,
+              cookieMap: cookieResult.cookieMap,
+              signal: deliverySignal,
+              log,
+            });
+            await downloadGeminiVideo(
+              videoUrl,
+              cookieResult.cookieMap,
+              generateVideoPath,
+              deliverySignal,
+            );
+            response = {
+              text: out.text ?? null,
+              thoughts: geminiOptions.showThoughts ? out.thoughts : null,
+              has_images: false,
+              image_count: 0,
+            };
           } else if (generateImagePath) {
             const out = await runGeminiWebWithFallback({
               prompt,
@@ -525,6 +581,10 @@ export function createGeminiWebExecutor(
 
         if (geminiOptions.showThoughts && response.thoughts) {
           answerMarkdown = `## Thinking\n\n${response.thoughts}\n\n## Response\n\n${answerText}`;
+        }
+
+        if (generateVideoPath) {
+          answerMarkdown += `\n\n*Generated video. Saved to: ${generateVideoPath}*`;
         }
 
         if (response.has_images && response.image_count > 0) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { scopeSessionPathOption } from "../src/cli/sessionPathParsing.js";
 import "dotenv/config";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
 import type { OptionValues } from "commander";
@@ -180,6 +181,7 @@ interface CliOptions extends OptionValues {
   youtube?: string;
   generateImage?: string;
   editImage?: string;
+  generateVideo?: string;
   output?: string;
   aspect?: string;
   geminiShowThoughts?: boolean;
@@ -951,6 +953,12 @@ program
       "Edit existing image (Gemini browser mode; for ChatGPT attach source images with --file and use --generate-image for output).",
     ),
   )
+  .addOption(
+    new Option(
+      "--generate-video <file>",
+      "Generate a video with Gemini web (Veo) and save it as .mp4 (Gemini browser mode; --file <image> is sent as the starting image).",
+    ),
+  )
   .addOption(new Option("--output <file>", "Output file path for image operations."))
   .addOption(
     new Option(
@@ -1495,6 +1503,7 @@ function buildRunOptions(
     generateImage: overrides.generateImage ?? options.generateImage,
     youtube: overrides.youtube ?? options.youtube,
     editImage: overrides.editImage ?? options.editImage,
+    generateVideo: overrides.generateVideo ?? options.generateVideo,
     aspectRatio: overrides.aspectRatio ?? options.aspect,
     geminiShowThoughts: overrides.geminiShowThoughts ?? options.geminiShowThoughts,
     geminiAllowModelFallback: overrides.geminiAllowModelFallback ?? options.geminiFallback,
@@ -1804,6 +1813,7 @@ function buildRunOptionsFromMetadata(metadata: SessionMetadata): RunOracleOption
     generateImage: stored.generateImage,
     youtube: stored.youtube,
     editImage: stored.editImage,
+    generateVideo: stored.generateVideo,
     aspectRatio: stored.aspectRatio,
     geminiShowThoughts: stored.geminiShowThoughts,
     geminiAllowModelFallback: stored.geminiAllowModelFallback,
@@ -2258,6 +2268,17 @@ async function runRootCommand(options: CliOptions): Promise<void> {
     }
   }
   const activeModel = resolvedOptions.model;
+  if (options.generateVideo && (engine !== "browser" || !activeModel.startsWith("gemini"))) {
+    throw new Error("--generate-video needs --engine browser with a Gemini model.");
+  }
+  if (
+    options.generateVideo &&
+    resolvedOptions.writeOutputPath &&
+    path.resolve(resolvedOptions.writeOutputPath) ===
+      path.resolve(resolveOutputPath(options.generateVideo, process.cwd()) ?? "")
+  ) {
+    throw new Error("--write-output must not point at the --generate-video file.");
+  }
   let selectedBrowserProfileKey: string | undefined;
   let selectedProviderReceipt:
     | ReturnType<typeof import("../src/accounts.js").providerReceiptForAccount>

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Gemini: `--generate-video <file>` generates a Veo video through Gemini web (the UI's "Create video" tool), waits for the asynchronous render and saves the mp4; `--file <image>` is sent as the starting image. A turn that ends without a video (daily limit, upsell) fails with Gemini's reply.
+
 ## 0.23.2 - 2026-11-21
 
 - Browser: preserve ChatGPT image-only replies and composer app-mention state, and report connection warnings and foreground worker exits promptly.

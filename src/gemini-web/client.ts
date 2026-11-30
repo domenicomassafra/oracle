@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fetchGeminiWebResource } from "./http.js";
 import {
   buildGeminiWebModelHeader,
@@ -19,7 +20,12 @@ export interface GeminiWebRunInput {
   cookieMap: Record<string, string>;
   chatMetadata?: unknown;
   signal?: AbortSignal;
+  /** Gemini tool id for request slot 49, e.g. GEMINI_VIDEO_TOOL. */
+  tool?: number;
 }
+
+/** "Create video" (Veo) tool id the web UI sends in request slot 49. */
+export const GEMINI_VIDEO_TOOL = 11;
 
 export interface GeminiWebCandidateImage {
   url: string;
@@ -46,6 +52,7 @@ const MODEL_HEADER_NAME = "x-goog-ext-525001261-jspb";
 const GEMINI_APP_URL = "https://gemini.google.com/app";
 const GEMINI_STREAM_GENERATE_URL =
   "https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate";
+const GEMINI_BATCH_EXECUTE_URL = "https://gemini.google.com/_/BardChatUi/data/batchexecute";
 const GEMINI_UPLOAD_URL = "https://content-push.googleapis.com/upload";
 const GEMINI_UPLOAD_PUSH_ID = "feeds/mcudyrk2a4khkz";
 const GEMINI_UPLOAD_MIME_TYPES: Record<string, string> = {
@@ -164,9 +171,13 @@ async function fetchWithCookiePreservingRedirects(
   init: Omit<RequestInit, "redirect">,
   signal?: AbortSignal,
   maxRedirects = 10,
+  isAllowedUrl: (url: string) => boolean = () => true,
 ): Promise<Response> {
   let current = url;
   for (let i = 0; i <= maxRedirects; i += 1) {
+    if (!isAllowedUrl(current)) {
+      throw new Error(`Refusing to send Gemini cookies to ${new URL(current).hostname}.`);
+    }
     const res = await fetchGeminiWebResource(current, { ...init, redirect: "manual", signal });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
@@ -240,6 +251,7 @@ function buildGeminiFReqPayload(
   chatMetadata: unknown,
   model: GeminiWebModelId,
   requestId: string,
+  tool?: number,
 ): string {
   const request: unknown[] = Array(97).fill(null);
   request[0] = [
@@ -262,6 +274,7 @@ function buildGeminiFReqPayload(
   request[27] = 1;
   request[30] = [4];
   request[41] = [1];
+  if (tool !== undefined) request[49] = tool;
   request[53] = 0;
   request[59] = requestId;
   request[61] = [];
@@ -368,6 +381,28 @@ export function parseGeminiStreamGenerateResponse(rawText: string): {
   return { metadata, text, thoughts, images, errorCode };
 }
 
+/** Chat id ("c_...") from any StreamGenerate frame; a queued Veo run has no candidate text. */
+export function extractGeminiChatId(rawText: string): string | undefined {
+  let parts: unknown[] = [];
+  try {
+    const parsed = JSON.parse(trimGeminiJsonEnvelope(rawText)) as unknown;
+    if (Array.isArray(parsed)) parts = parsed;
+  } catch {
+    return undefined;
+  }
+  for (const part of parts) {
+    const body = getNestedValue<string | null>(part, [2], null);
+    if (!body) continue;
+    try {
+      const cid = getNestedValue<unknown>(JSON.parse(body), [1, 0], null);
+      if (typeof cid === "string" && cid.startsWith("c_")) return cid;
+    } catch {
+      // ignore non-JSON frames
+    }
+  }
+  return undefined;
+}
+
 export function isGeminiModelUnavailable(errorCode: number | undefined): boolean {
   return errorCode === 1052;
 }
@@ -391,6 +426,7 @@ export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<Gemini
     input.chatMetadata ?? null,
     input.model,
     requestId,
+    input.tool,
   );
   const params = new URLSearchParams();
   params.set("at", at);
@@ -513,4 +549,160 @@ export async function saveFirstGeminiImageFromOutput(
   }
 
   return { saved: false, imageCount: 0 };
+}
+
+function parseBatchExecuteEntry(rawText: string, rpcId: string): unknown {
+  for (const line of rawText.split("\n")) {
+    if (!line.startsWith("[")) continue;
+    try {
+      for (const entry of JSON.parse(line) as unknown[]) {
+        if (!Array.isArray(entry) || entry[0] !== "wrb.fr" || entry[1] !== rpcId) continue;
+        return typeof entry[2] === "string" ? (JSON.parse(entry[2]) as unknown) : null;
+      }
+    } catch {
+      // not a JSON chunk line
+    }
+  }
+  return null;
+}
+
+/**
+ * Reads the latest turn of a chat-history response (batchexecute `hNvQHb`).
+ * status 1 = still working, 2 = finished. The Veo video sits in the candidate's
+ * rich content field 59 (index 59, or key "60" of the trailing sparse object) at
+ * [0,0,0,0,7] = [thumbnail, mp4, thumbnail].
+ */
+export function parseGeminiChatVideoState(rawText: string): {
+  status?: number;
+  text: string;
+  videoUrl?: string;
+} {
+  const data = parseBatchExecuteEntry(rawText, "hNvQHb");
+  const candidate = getNestedValue<unknown>(data, [0, 0, 3, 0, 0], null);
+  const status = getNestedValue<number | undefined>(candidate, [8, 0], undefined);
+  const text = getNestedValue<string>(candidate, [1, 0], "");
+  const rich = getNestedValue<unknown[]>(candidate, [12], []);
+  const trailing = Array.isArray(rich) ? rich[rich.length - 1] : null;
+  const videoField =
+    (Array.isArray(rich) ? rich[59] : undefined) ??
+    (trailing && typeof trailing === "object" && !Array.isArray(trailing)
+      ? (trailing as Record<string, unknown>)["60"]
+      : undefined);
+  const videoUrl = getNestedValue<string | undefined>(videoField, [0, 0, 0, 0, 7, 1], undefined);
+  return { status, text, videoUrl: typeof videoUrl === "string" ? videoUrl : undefined };
+}
+
+async function readGeminiChatLatestTurn(
+  cid: string,
+  at: string,
+  cookieMap: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<string> {
+  const params = new URLSearchParams({
+    rpcids: "hNvQHb",
+    "source-path": `/app/${cid.replace(/^c_/, "")}`,
+    hl: "en",
+    rt: "c",
+  });
+  const payload = JSON.stringify([cid, 10, null, 1, [1], [4], null, 1]);
+  const body = new URLSearchParams({
+    at,
+    "f.req": JSON.stringify([[["hNvQHb", payload, null, "generic"]]]),
+  });
+  const res = await fetchGeminiWebResource(`${GEMINI_BATCH_EXECUTE_URL}?${params}`, {
+    method: "POST",
+    redirect: "follow",
+    signal,
+    headers: {
+      "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+      origin: "https://gemini.google.com",
+      referer: "https://gemini.google.com/",
+      "x-same-domain": "1",
+      "user-agent": USER_AGENT,
+      cookie: buildCookieHeader(cookieMap),
+    },
+    body: body.toString(),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Gemini chat read failed: ${res.status} ${res.statusText}`);
+  return text;
+}
+
+/**
+ * Veo runs asynchronously: StreamGenerate only answers "I'm generating your video",
+ * the mp4 is attached to the same turn later. Poll the chat until it appears; the
+ * caller's signal bounds the wait.
+ */
+export async function waitForGeminiVideoUrl(input: {
+  cid: string;
+  cookieMap: Record<string, string>;
+  signal?: AbortSignal;
+  pollIntervalMs?: number;
+  log?: (message: string) => void;
+}): Promise<string> {
+  const at = await fetchGeminiAccessToken(input.cookieMap, input.signal);
+  let lastText = "";
+  for (;;) {
+    input.signal?.throwIfAborted();
+    const state = parseGeminiChatVideoState(
+      await readGeminiChatLatestTurn(input.cid, at, input.cookieMap, input.signal),
+    );
+    if (state.videoUrl) return state.videoUrl;
+    lastText = state.text || lastText;
+    // A finished turn with no video and no "generating" notice is a refusal or an upsell.
+    if (state.status === 2 && !/generating|check back/i.test(state.text)) {
+      throw new Error(
+        `Gemini web did not return a video. Response text:\n${lastText || "(empty)"}`,
+      );
+    }
+    input.log?.(`[gemini-web] Waiting for video (status ${state.status ?? "?"})...`);
+    await sleep(input.pollIntervalMs ?? 10_000, undefined, { signal: input.signal });
+  }
+}
+
+function isGoogleHttpsUrl(url: string): boolean {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && /(^|\.)(google|googleusercontent)\.com$/.test(hostname);
+}
+
+export async function downloadGeminiVideo(
+  url: string,
+  cookieMap: Record<string, string>,
+  outputPath: string,
+  signal?: AbortSignal,
+  retryDelayMs = 10_000,
+): Promise<void> {
+  for (;;) {
+    // Cookies go only to Google hosts, on every hop; the URL comes from Gemini's response.
+    const res = await fetchWithCookiePreservingRedirects(
+      url,
+      { headers: { cookie: buildCookieHeader(cookieMap), "user-agent": USER_AGENT } },
+      signal,
+      10,
+      isGoogleHttpsUrl,
+    );
+    // 206 means the file is still being rendered.
+    if (res.status === 206) {
+      await sleep(retryDelayMs, undefined, { signal });
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`Failed to download video: ${res.status} ${res.statusText}`);
+    }
+    const type = res.headers.get("content-type") ?? "";
+    if (!type.startsWith("video/")) {
+      throw new Error(`Gemini video download returned ${type || "no content type"}, not a video.`);
+    }
+    const data = new Uint8Array(await res.arrayBuffer());
+    // An MP4 starts with an "ftyp" box and carries a "moov" box; an empty or truncated body lacks them.
+    if (
+      new TextDecoder().decode(data.subarray(4, 8)) !== "ftyp" ||
+      !Buffer.from(data).includes("moov")
+    ) {
+      throw new Error(`Gemini video download is not an MP4 (${data.length} bytes).`);
+    }
+    await mkdir(path.dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, data);
+    return;
+  }
 }

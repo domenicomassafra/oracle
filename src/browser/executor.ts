@@ -10,6 +10,7 @@ export type BrowserExecutorOptions = Pick<
   | "youtube"
   | "generateImage"
   | "editImage"
+  | "generateVideo"
   | "outputPath"
   | "aspectRatio"
   | "geminiShowThoughts"
@@ -36,6 +37,7 @@ export async function resolveBrowserExecutor(
       youtube: options.youtube,
       generateImage: options.generateImage,
       editImage: options.editImage,
+      generateVideo: options.generateVideo,
       outputPath: options.outputPath,
       aspectRatio: options.aspectRatio,
       showThoughts: options.geminiShowThoughts,
