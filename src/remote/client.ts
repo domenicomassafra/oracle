@@ -54,11 +54,12 @@ export function createRemoteBrowserExecutor({ host, token, runOptions }: RemoteE
       gemini &&
       (runOptions?.editImage ||
         runOptions?.generateImage ||
+        runOptions?.generateVideo ||
         options.generateImagePath ||
         options.outputPath)
     ) {
       throw new Error(
-        "Remote Gemini image generation and editing are not supported; run these requests locally.",
+        "Remote Gemini image/video generation and editing are not supported; run these requests locally.",
       );
     }
     if (options.config?.researchMode === "search") {

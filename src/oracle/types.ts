@@ -222,6 +222,8 @@ export interface RunOracleOptions {
   outputPath?: string;
   youtube?: string;
   editImage?: string;
+  /** Gemini browser video generation output path (.mp4). */
+  generateVideo?: string;
   aspectRatio?: string;
   geminiShowThoughts?: boolean;
   geminiAllowModelFallback?: boolean;

@@ -323,6 +323,7 @@ export interface StoredRunOptions {
   youtube?: string;
   generateImage?: string;
   editImage?: string;
+  generateVideo?: string;
   outputPath?: string;
   browserFollowUps?: string[];
   browserResumeConversationUrl?: string;
@@ -809,6 +810,7 @@ export async function initializeSession(
       youtube: options.youtube,
       generateImage: options.generateImage,
       editImage: options.editImage,
+      generateVideo: options.generateVideo,
       outputPath: options.outputPath,
       browserFollowUps: options.browserFollowUps,
       browserResumeConversationUrl: options.browserResumeConversationUrl,

@@ -3,6 +3,7 @@ export interface GeminiWebOptions {
   youtube?: string;
   generateImage?: string;
   editImage?: string;
+  generateVideo?: string;
   outputPath?: string;
   showThoughts?: boolean;
   aspectRatio?: string;

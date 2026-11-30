@@ -68,6 +68,9 @@ Prereqs:
 2. Edit an image:
    `pnpm run oracle -- --engine browser --model gemini-3-pro --prompt "add sunglasses" --edit-image /tmp/gemini-gen.jpg --output /tmp/gemini-edit.jpg --wait --verbose`
    - Confirm `/tmp/gemini-edit.jpg` exists.
+3. Generate a video (uses one video from the daily allowance):
+   `pnpm run oracle -- --engine browser --model gemini-3.1-pro --prompt "a red ball rolls across a wooden floor" --generate-video /tmp/gemini-video.mp4 --wait --verbose`
+   - Confirm `ffprobe /tmp/gemini-video.mp4` shows an h264 video stream, an audio stream and a duration of about 10 s.
 
 ### Multi-Model CLI fan-out
 

@@ -180,6 +180,7 @@ interface CliOptions extends OptionValues {
   youtube?: string;
   generateImage?: string;
   editImage?: string;
+  generateVideo?: string;
   output?: string;
   aspect?: string;
   geminiShowThoughts?: boolean;
@@ -951,6 +952,12 @@ program
       "Edit existing image (Gemini browser mode; for ChatGPT attach source images with --file and use --generate-image for output).",
     ),
   )
+  .addOption(
+    new Option(
+      "--generate-video <file>",
+      "Generate a video with Gemini web (Veo) and save it as .mp4 (Gemini browser mode; --file <image> is sent as the starting image).",
+    ),
+  )
   .addOption(new Option("--output <file>", "Output file path for image operations."))
   .addOption(
     new Option(
@@ -1495,6 +1502,7 @@ function buildRunOptions(
     generateImage: overrides.generateImage ?? options.generateImage,
     youtube: overrides.youtube ?? options.youtube,
     editImage: overrides.editImage ?? options.editImage,
+    generateVideo: overrides.generateVideo ?? options.generateVideo,
     aspectRatio: overrides.aspectRatio ?? options.aspect,
     geminiShowThoughts: overrides.geminiShowThoughts ?? options.geminiShowThoughts,
     geminiAllowModelFallback: overrides.geminiAllowModelFallback ?? options.geminiFallback,
@@ -1804,6 +1812,7 @@ function buildRunOptionsFromMetadata(metadata: SessionMetadata): RunOracleOption
     generateImage: stored.generateImage,
     youtube: stored.youtube,
     editImage: stored.editImage,
+    generateVideo: stored.generateVideo,
     aspectRatio: stored.aspectRatio,
     geminiShowThoughts: stored.geminiShowThoughts,
     geminiAllowModelFallback: stored.geminiAllowModelFallback,

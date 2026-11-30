@@ -119,12 +119,13 @@ See [Browser Mode](browser-mode.md) for usage.
 
 ## Image / media (browser)
 
-| Flag                      | Purpose                                                              |
-| ------------------------- | -------------------------------------------------------------------- |
-| `--generate-image <file>` | Save generated image (Gemini browser; ChatGPT also saves artifacts). |
-| `--edit-image <file>`     | Edit an image (Gemini browser).                                      |
-| `--aspect <ratio>`        | Aspect ratio for image gen.                                          |
-| `--youtube <url>`         | Analyze a YouTube video (Gemini browser).                            |
+| Flag                      | Purpose                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `--generate-image <file>` | Save generated image (Gemini browser; ChatGPT also saves artifacts).                                                           |
+| `--generate-video <file>` | Generate a Veo video with Gemini web and save the `.mp4`; `--file <image>` is the starting image (Gemini browser, local only). |
+| `--edit-image <file>`     | Edit an image (Gemini browser).                                                                                                |
+| `--aspect <ratio>`        | Aspect ratio for image gen.                                                                                                    |
+| `--youtube <url>`         | Analyze a YouTube video (Gemini browser).                                                                                      |
 
 ## Stale session detection
 
