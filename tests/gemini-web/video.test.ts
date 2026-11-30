@@ -15,8 +15,10 @@ import {
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 // Real hNvQHb chat-history responses from gemini.google.com (30 Nov 2026), ids and URLs anonymized.
 const readFixture = (name: string) => readFile(path.join(fixtures, name), "utf8");
-// First bytes of a real MP4: box size, then "ftyp".
-const MP4_HEAD = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+// Box layout of a real MP4: "ftyp" then "moov" (payloads trimmed).
+const MP4_HEAD = new Uint8Array([
+  0, 0, 0, 12, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 8, 0x6d, 0x6f, 0x6f, 0x76,
+]);
 const VIDEO_URL =
   "https://contribution.usercontent.google.com/download?c=FIXTURE&filename=video.mp4";
 
@@ -101,6 +103,16 @@ describe("gemini-web video", () => {
     const out = path.join(await mkdtemp(path.join(os.tmpdir(), "oracle-video-")), "v.mp4");
     await downloadGeminiVideo(VIDEO_URL, { a: "b" }, out, undefined, 1);
     expect(new Uint8Array(await readFile(out))).toEqual(MP4_HEAD);
+  });
+
+  it("refuses an MP4 cut before its moov box", async () => {
+    const truncated = MP4_HEAD.subarray(0, 12);
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(truncated, { headers: { "content-type": "video/mp4" } }),
+    );
+    const out = path.join(await mkdtemp(path.join(os.tmpdir(), "oracle-video-")), "v.mp4");
+    await expect(downloadGeminiVideo(VIDEO_URL, { a: "b" }, out)).rejects.toThrow("not an MP4");
   });
 
   it("refuses an empty or truncated video body", async () => {

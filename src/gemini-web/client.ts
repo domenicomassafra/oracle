@@ -694,8 +694,11 @@ export async function downloadGeminiVideo(
       throw new Error(`Gemini video download returned ${type || "no content type"}, not a video.`);
     }
     const data = new Uint8Array(await res.arrayBuffer());
-    // An MP4 starts with an "ftyp" box; an empty or truncated body has none.
-    if (new TextDecoder().decode(data.subarray(4, 8)) !== "ftyp") {
+    // An MP4 starts with an "ftyp" box and carries a "moov" box; an empty or truncated body lacks them.
+    if (
+      new TextDecoder().decode(data.subarray(4, 8)) !== "ftyp" ||
+      !Buffer.from(data).includes("moov")
+    ) {
       throw new Error(`Gemini video download is not an MP4 (${data.length} bytes).`);
     }
     await mkdir(path.dirname(outputPath), { recursive: true });

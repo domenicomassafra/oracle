@@ -19,7 +19,15 @@ test("--generate-video refuses API runs and a --write-output on the same file", 
     await expect(
       exec(
         process.execPath,
-        [...base, "--engine", "browser", "--model", "gemini-3.1-pro", "--write-output", clip],
+        [
+          ...base,
+          "--engine",
+          "browser",
+          "--model",
+          "gemini-3.1-pro",
+          "--write-output",
+          path.join(home, ".", "clip.mp4"),
+        ],
         { env },
       ),
     ).rejects.toMatchObject({ stderr: expect.stringContaining("must not point at") });

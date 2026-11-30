@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { scopeSessionPathOption } from "../src/cli/sessionPathParsing.js";
 import "dotenv/config";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
 import type { OptionValues } from "commander";
@@ -2273,7 +2274,8 @@ async function runRootCommand(options: CliOptions): Promise<void> {
   if (
     options.generateVideo &&
     resolvedOptions.writeOutputPath &&
-    resolvedOptions.writeOutputPath === resolveOutputPath(options.generateVideo, process.cwd())
+    path.resolve(resolvedOptions.writeOutputPath) ===
+      path.resolve(resolveOutputPath(options.generateVideo, process.cwd()) ?? "")
   ) {
     throw new Error("--write-output must not point at the --generate-video file.");
   }
