@@ -284,6 +284,18 @@ describe("gemini-web executor", () => {
     expect(result.answerMarkdown).toContain(`Saved to: ${outPath}`);
   });
 
+  it("refuses --generate-video together with image flags", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    runGeminiWebOnce.mockClear();
+    await expect(
+      createGeminiWebExecutor({ generateVideo: "/tmp/v.mp4", editImage: "/tmp/in.png" })({
+        prompt: "x",
+        log: () => {},
+      }),
+    ).rejects.toThrow("cannot be combined");
+    expect(runGeminiWebOnce).not.toHaveBeenCalled();
+  });
+
   it("fails a video run that never got a chat id instead of reporting success", async () => {
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
     runGeminiWebOnce.mockResolvedValueOnce({

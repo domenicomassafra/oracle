@@ -2267,6 +2267,9 @@ async function runRootCommand(options: CliOptions): Promise<void> {
     }
   }
   const activeModel = resolvedOptions.model;
+  if (options.generateVideo && (engine !== "browser" || !activeModel.startsWith("gemini"))) {
+    throw new Error("--generate-video needs --engine browser with a Gemini model.");
+  }
   let selectedBrowserProfileKey: string | undefined;
   let selectedProviderReceipt:
     | ReturnType<typeof import("../src/accounts.js").providerReceiptForAccount>

@@ -358,6 +358,9 @@ export function createGeminiWebExecutor(
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
     const editImagePath = resolveInvocationPath(geminiOptions.editImage);
     const generateVideoPath = resolveInvocationPath(geminiOptions.generateVideo);
+    if (generateVideoPath && (generateImagePath || editImagePath)) {
+      throw new Error("--generate-video cannot be combined with --generate-image or --edit-image.");
+    }
     const outputPath = resolveInvocationPath(geminiOptions.outputPath);
     const attachmentPaths = (runOptions.attachments ?? []).map((attachment) => attachment.path);
 

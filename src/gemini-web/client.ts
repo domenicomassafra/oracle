@@ -663,6 +663,11 @@ export async function downloadGeminiVideo(
   signal?: AbortSignal,
   retryDelayMs = 10_000,
 ): Promise<void> {
+  // Cookies go only to Google hosts; the URL comes from Gemini's response.
+  const { protocol, hostname } = new URL(url);
+  if (protocol !== "https:" || !/(^|\.)(google|googleusercontent)\.com$/.test(hostname)) {
+    throw new Error(`Refusing to download a Gemini video from ${hostname}.`);
+  }
   for (;;) {
     const res = await fetchWithCookiePreservingRedirects(
       url,
@@ -681,8 +686,13 @@ export async function downloadGeminiVideo(
     if (!type.startsWith("video/")) {
       throw new Error(`Gemini video download returned ${type || "no content type"}, not a video.`);
     }
+    const data = new Uint8Array(await res.arrayBuffer());
+    // An MP4 starts with an "ftyp" box; an empty or truncated body has none.
+    if (new TextDecoder().decode(data.subarray(4, 8)) !== "ftyp") {
+      throw new Error(`Gemini video download is not an MP4 (${data.length} bytes).`);
+    }
     await mkdir(path.dirname(outputPath), { recursive: true });
-    await writeFile(outputPath, new Uint8Array(await res.arrayBuffer()));
+    await writeFile(outputPath, data);
     return;
   }
 }
