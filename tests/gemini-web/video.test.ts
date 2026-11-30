@@ -121,6 +121,21 @@ describe("gemini-web video", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("does not follow a redirect off Google with the cookies", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example/x.mp4" },
+      });
+    });
+    await expect(downloadGeminiVideo(VIDEO_URL, { a: "b" }, "/tmp/never.mp4")).rejects.toThrow(
+      "Refusing",
+    );
+    expect(urls).toEqual([VIDEO_URL]);
+  });
+
   it("refuses to save a non-video download as mp4", async () => {
     vi.stubGlobal(
       "fetch",

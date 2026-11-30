@@ -171,9 +171,13 @@ async function fetchWithCookiePreservingRedirects(
   init: Omit<RequestInit, "redirect">,
   signal?: AbortSignal,
   maxRedirects = 10,
+  isAllowedUrl: (url: string) => boolean = () => true,
 ): Promise<Response> {
   let current = url;
   for (let i = 0; i <= maxRedirects; i += 1) {
+    if (!isAllowedUrl(current)) {
+      throw new Error(`Refusing to send Gemini cookies to ${new URL(current).hostname}.`);
+    }
     const res = await fetchGeminiWebResource(current, { ...init, redirect: "manual", signal });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
@@ -656,6 +660,11 @@ export async function waitForGeminiVideoUrl(input: {
   }
 }
 
+function isGoogleHttpsUrl(url: string): boolean {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && /(^|\.)(google|googleusercontent)\.com$/.test(hostname);
+}
+
 export async function downloadGeminiVideo(
   url: string,
   cookieMap: Record<string, string>,
@@ -663,16 +672,14 @@ export async function downloadGeminiVideo(
   signal?: AbortSignal,
   retryDelayMs = 10_000,
 ): Promise<void> {
-  // Cookies go only to Google hosts; the URL comes from Gemini's response.
-  const { protocol, hostname } = new URL(url);
-  if (protocol !== "https:" || !/(^|\.)(google|googleusercontent)\.com$/.test(hostname)) {
-    throw new Error(`Refusing to download a Gemini video from ${hostname}.`);
-  }
   for (;;) {
+    // Cookies go only to Google hosts, on every hop; the URL comes from Gemini's response.
     const res = await fetchWithCookiePreservingRedirects(
       url,
       { headers: { cookie: buildCookieHeader(cookieMap), "user-agent": USER_AGENT } },
       signal,
+      10,
+      isGoogleHttpsUrl,
     );
     // 206 means the file is still being rendered.
     if (res.status === 206) {
