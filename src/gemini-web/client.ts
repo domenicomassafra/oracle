@@ -195,7 +195,7 @@ async function downloadGeminiImage(
   cookieMap: Record<string, string>,
   outputPath: string,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string> {
   const cookieHeader = buildCookieHeader(cookieMap);
   const res = await fetchWithCookiePreservingRedirects(
     ensureFullSizeImageUrl(url),
@@ -212,8 +212,22 @@ async function downloadGeminiImage(
   }
 
   const data = new Uint8Array(await res.arrayBuffer());
-  await mkdir(path.dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, data);
+  // Gemini serves JPEG even for a .png request; name the file after its real bytes.
+  const finalPath = withDetectedImageExtension(outputPath, data);
+  await mkdir(path.dirname(finalPath), { recursive: true });
+  await writeFile(finalPath, data);
+  return finalPath;
+}
+
+function withDetectedImageExtension(outputPath: string, data: Uint8Array): string {
+  const ext = path.extname(outputPath).toLowerCase();
+  let real: string | null = null;
+  if (data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) real = ".png";
+  else if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) real = ".jpg";
+  else if (data[0] === 0x47 && data[1] === 0x49 && data[2] === 0x46) real = ".gif";
+  else if (new TextDecoder().decode(data.subarray(0, 4)) === "RIFF") real = ".webp";
+  if (!real || ext === real || (real === ".jpg" && ext === ".jpeg")) return outputPath;
+  return outputPath.slice(0, outputPath.length - ext.length) + real;
 }
 
 async function uploadGeminiFile(
@@ -535,17 +549,17 @@ export async function saveFirstGeminiImageFromOutput(
   cookieMap: Record<string, string>,
   outputPath: string,
   signal?: AbortSignal,
-): Promise<{ saved: boolean; imageCount: number }> {
+): Promise<{ saved: boolean; imageCount: number; path?: string }> {
   const generatedOrWeb = output.images.find((img) => img.kind === "generated") ?? output.images[0];
   if (generatedOrWeb?.url) {
-    await downloadGeminiImage(generatedOrWeb.url, cookieMap, outputPath, signal);
-    return { saved: true, imageCount: output.images.length };
+    const saved = await downloadGeminiImage(generatedOrWeb.url, cookieMap, outputPath, signal);
+    return { saved: true, imageCount: output.images.length, path: saved };
   }
 
   const ggdl = extractGgdlUrls(output.rawResponseText);
   if (ggdl[0]) {
-    await downloadGeminiImage(ggdl[0], cookieMap, outputPath, signal);
-    return { saved: true, imageCount: ggdl.length };
+    const saved = await downloadGeminiImage(ggdl[0], cookieMap, outputPath, signal);
+    return { saved: true, imageCount: ggdl.length, path: saved };
   }
 
   return { saved: false, imageCount: 0 };

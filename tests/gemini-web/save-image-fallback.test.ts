@@ -39,7 +39,7 @@ describe("gemini-web saveFirstGeminiImageFromOutput", () => {
     };
 
     const result = await saveFirstGeminiImageFromOutput(output, { a: "b" }, outputPath);
-    expect(result).toEqual({ saved: true, imageCount: 1 });
+    expect(result).toMatchObject({ saved: true, imageCount: 1 });
     expect(calls[0]).toContain("lh3.googleusercontent.com/gg-dl/abc");
     expect(new Uint8Array(await readFile(outputPath))).toEqual(new Uint8Array([9, 8, 7, 6]));
   });

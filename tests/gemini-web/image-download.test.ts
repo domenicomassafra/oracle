@@ -56,4 +56,33 @@ describe("gemini-web image download", () => {
     expect(calls[1]?.cookie).toContain("a=b");
     expect(new Uint8Array(await readFile(outputPath))).toEqual(new Uint8Array([1, 2, 3]));
   });
+
+  it("names the file after its real format when Gemini sends JPEG for a .png path", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+    );
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "oracle-gemini-"));
+    const output = {
+      rawResponseText: "",
+      text: "",
+      thoughts: null,
+      metadata: null,
+      images: [
+        {
+          kind: "generated" as const,
+          url: "https://lh3.googleusercontent.com/x",
+          title: "",
+          alt: "",
+        },
+      ],
+    };
+    const result = await saveFirstGeminiImageFromOutput(output, {}, path.join(tempDir, "a.png"));
+    expect(result.path).toBe(path.join(tempDir, "a.jpg"));
+    expect((await readFile(result.path as string)).length).toBe(6);
+  });
 });

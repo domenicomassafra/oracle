@@ -81,8 +81,12 @@ run before executing. Do not treat a successful historical fallback as GPT-6.
 
 ## Image-generation requests
 
-Oracle is the shared browser transport for the ChatGPT and Gemini image
-surfaces; it is not a third image model. Under the owner's B-9 decision, use
+Oracle generates images with both ChatGPT (GPT Image) and Gemini (Nano Banana
+family) through their browser sessions; it is not a third image model. Google
+Flow (`gflow`) is a separate tool that covers Gemini/Nano Banana only, never
+ChatGPT. Pick Flow when you need 9:16, several outputs in one run or the Flow
+quota; pick Oracle for GPT Image, for edits of an exact file, or when Flow is
+unavailable. Under the owner's B-9 decision, use
 the browser route and an already-authorized subscription. Do not route image
 generation through a metered API or silently select a paid API engine.
 
@@ -94,6 +98,11 @@ generation through a metered API or silently select a paid API engine.
 - **Gemini generation:** use `--engine browser --model gemini-3.1-pro
   --generate-image <output>`. For an edit, pass the exact source with
   `--edit-image <source> --output <output>`.
+- **Saved file:** Gemini serves JPEG even for a `.png` request. Since 0.24.1
+  Oracle renames the file to its real format (`a.png` becomes `a.jpg`) and
+  prints the final path after "Saved to:"; use that path. Observed 6 Dec 2026:
+  Gemini 16:9 gives 1376x768 in about 30 s, ChatGPT (GPT-6) gives 1672x941 PNG
+  in about 2 min.
 - **Gemini aspect ratios:** `--aspect` supports `1:1`, `3:4`, `4:3` and
   `16:9`. ChatGPT browser generation uses the controls available in its UI;
   do not claim an exact ratio unless the saved file confirms it.
