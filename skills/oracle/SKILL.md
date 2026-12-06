@@ -109,11 +109,38 @@ generation through a metered API or silently select a paid API engine.
 - **MCP:** use `chatgpt_image` when the caller exposes that tool and its
   attachment/output contract fits the request. Do not create a second browser
   automation script for the same ChatGPT or Gemini route.
-- **Remote host:** do not assume image generation works through `--remote-host`.
-  Remote Gemini image output is unsupported; remote ChatGPT image output
-  requires the host to advertise `generatedImages:true` and artifact protocol
-  v1. Prefer the local browser CLI unless the remote host capability is
-  explicitly confirmed.
+- **Remote mode (`--remote-host minipc:9473`, from the Studio or a laptop):**
+  - ChatGPT images work since 0.23; proved on 6 Dec 2026 with 0.24.1 on both
+    ends. The client checks the host's health first and refuses to send if the
+    host does not advertise `generatedImages:true`; then Oracle on the
+    MiniPC drives the shared Chrome (`17629`), captures the image and the client
+    downloads it to the local `--generate-image` path. Use the token as in
+    `~/ControlCenter/config/oracle/README.md` (`secret env ORACLE_SERVE_TOKEN`).
+  - Gemini images and video are refused locally in about a second ("Remote
+    Gemini image/video generation ... not supported"), before anything is
+    sent. Run those on the MiniPC itself: `ssh minipc oracle --engine browser
+    --browser-attach-running --remote-chrome 127.0.0.1:17629 --model
+    gemini-3.1-pro --generate-image <file> ...`, then `scp` the file back.
+  - If a remote image fails, read the message and these docs before touching
+    the service: a version mismatch (host older than 0.23) or a Gemini request
+    explains it. Do not restart `oracle-serve.service` to diagnose, and say so in
+    the report if a restart was needed.
+- **When is the image ready?** A run is done when the process exits 0, the
+  output file exists with a non-zero size and its magic bytes match an image
+  (`file <path>`). Local runs also print `Saved to: <path>`; the remote client
+  prints only "Generated 1 image(s)", so judge by the file. Times observed:
+  Gemini about 30 s, ChatGPT 1 to 2 min.
+- **Run long jobs in the background:** start with the output redirected to a
+  log (`> run.log 2>&1`) and wait on a condition (exit status, file present),
+  never a fixed `sleep`; a foreground command killed by a timeout can leave the
+  Chrome profile locked. If a run times out reattach (`oracle session <id>`),
+  do not re-run.
+- **Account and cleanup:** every image run writes one chat in the owner's
+  ChatGPT or Gemini account. Before the first run write the host, the Chrome
+  profile, the account and that count; after the file is delivered and verified,
+  delete those chats with the site's Delete button in your own browser tab, never
+  with guessed endpoints or a session token taken from the page. Router first:
+  for images open the `media` router and `image-production` before this skill.
 - **Image-only ChatGPT replies:** Oracle 0.23.0+ recognizes assistant image
   turns that expose only `data-conversation-role`; keep the CLI at 0.23.0 or
   newer so `--generate-image` can save these replies.
