@@ -2,6 +2,7 @@
 
 ## 0.24.1 - 2026-12-06
 
+- Skill: image section explains remote mode (ChatGPT yes, Gemini no), when an image is ready, background runs, and account and chat cleanup.
 - Gemini: `--generate-image` names the saved file after its real format (Gemini sends JPEG even for a `.png` path) and reports the final path in "Saved to".
 - Gemini: `--generate-video <file>` generates a Veo video through Gemini web (the UI's "Create video" tool), waits for the asynchronous render and saves the mp4; `--file <image>` is sent as the starting image. A turn that ends without a video (daily limit, upsell) fails with Gemini's reply.
 
