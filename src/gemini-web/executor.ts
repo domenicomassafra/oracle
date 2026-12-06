@@ -438,6 +438,7 @@ export function createGeminiWebExecutor(
           : controller.signal;
 
         let response: GeminiWebResponse;
+        let savedImagePath: string | undefined;
         let submittedModel = model;
 
         try {
@@ -478,6 +479,7 @@ export function createGeminiWebExecutor(
             );
             response.has_images = imageSave.saved;
             response.image_count = imageSave.imageCount;
+            savedImagePath = imageSave.path;
             if (!imageSave.saved) {
               throw new Error(
                 `No images generated. Response text:\n${out.text || "(empty response)"}`,
@@ -549,6 +551,7 @@ export function createGeminiWebExecutor(
             );
             response.has_images = imageSave.saved;
             response.image_count = imageSave.imageCount;
+            savedImagePath = imageSave.path;
             if (!imageSave.saved) {
               throw new Error(
                 `No images generated. Response text:\n${out.text || "(empty response)"}`,
@@ -588,7 +591,7 @@ export function createGeminiWebExecutor(
         }
 
         if (response.has_images && response.image_count > 0) {
-          const imagePath = generateImagePath || outputPath || "generated.png";
+          const imagePath = savedImagePath ?? (generateImagePath || outputPath || "generated.png");
           answerMarkdown += `\n\n*Generated ${response.image_count} image(s). Saved to: ${imagePath}*`;
         }
 
