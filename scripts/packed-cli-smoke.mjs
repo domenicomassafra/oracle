@@ -99,6 +99,17 @@ let smokeFailure;
 try {
   console.log("Packed CLI smoke: pack");
   run("pnpm", ["pack", "--pack-destination", tmpRoot]);
+  const staleGeminiProvider = join(
+    repoRoot,
+    "dist",
+    "src",
+    "browser",
+    "providers",
+    "geminiDeepThinkDomProvider.js",
+  );
+  if (existsSync(staleGeminiProvider)) {
+    throw new Error("packed build retained the removed geminiDeepThinkDomProvider.js artifact");
+  }
   const tarball = readdirSync(tmpRoot).find((entry) => entry.endsWith(".tgz"));
   if (!tarball) {
     throw new Error("pnpm pack did not produce a .tgz file");
