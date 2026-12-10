@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   accountRoleFor,
+  capabilityForBrowserRequest,
   providerAdapterFor,
   providerForModel,
   providerReceiptForAccount,
@@ -15,6 +16,7 @@ const config: UserConfig = {
     groups: {
       text: ["primary-chatgpt", "primary-gemini", "text-only-gemini"],
       image: ["primary-chatgpt", "primary-gemini"],
+      video: ["video-only-gemini"],
     },
     accounts: {
       "primary-chatgpt": {
@@ -35,6 +37,12 @@ const config: UserConfig = {
         profileDir: "/profiles/gemini-text",
         capabilities: ["text"],
       },
+      "video-only-gemini": {
+        providers: ["gemini"],
+        profile: "video",
+        profileDir: "/profiles/gemini-video",
+        capabilities: ["video"],
+      },
     },
   },
 };
@@ -42,27 +50,83 @@ const config: UserConfig = {
 describe("Oracle browser accounts", () => {
   test.each([
     ["gpt-5.6-sol", "chatgpt"],
-    ["gemini-3.6-flash", "gemini"],
-    ["claude-sonnet-5", "claude"],
+    ["gemini-3.1-pro", "gemini"],
+    ["claude-sonnet-5-5", "claude"],
     ["grok-4.1", "grok"],
   ])("maps %s to %s", (model, provider) => expect(providerForModel(model)).toBe(provider));
 
   test("selects the provider default deterministically", () => {
     expect(
-      resolveBrowserAccount({ config, model: "gemini-3.6-flash", capability: "image" }),
+      resolveBrowserAccount({ config, model: "gemini-3.1-pro", capability: "image" }),
     ).toMatchObject({ id: "primary-gemini", provider: "gemini" });
+  });
+
+  test("routes video generation to a video-capable account", () => {
+    expect(capabilityForBrowserRequest({ generateVideo: true, generateImage: true })).toBe("video");
+    expect(
+      resolveBrowserAccount({
+        config,
+        model: "gemini-3.1-pro",
+        requestedAccount: "video-only-gemini",
+        capability: "video",
+      }),
+    ).toMatchObject({ id: "video-only-gemini", capabilities: ["video"] });
+    expect(() =>
+      resolveBrowserAccount({
+        config,
+        model: "gemini-3.1-pro",
+        requestedAccount: "video-only-gemini",
+        capability: "text",
+      }),
+    ).toThrow(/not allowed for text requests/);
+  });
+
+  test("redacts account identifiers from selection errors", () => {
+    const privateId = "owner.private@example.com";
+    let message = "";
+    try {
+      resolveBrowserAccount({
+        config: {},
+        model: "gemini-3.1-pro",
+        requestedAccount: privateId,
+        capability: "text",
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).not.toContain(privateId);
+    expect(message).toMatch(/named account or profile/);
+  });
+
+  test("keeps identifying custom role labels out of provider receipts", () => {
+    const configWithPrivateRole = structuredClone(config);
+    configWithPrivateRole.accountPool!.accounts!["primary-gemini"]!.role =
+      "owner.private@example.com";
+    const account = resolveBrowserAccount({
+      config: configWithPrivateRole,
+      model: "gemini-3.1-pro",
+      requestedAccount: "primary-gemini",
+      capability: "text",
+    });
+    const receipt = providerReceiptForAccount({
+      model: "gemini-3.1-pro",
+      account,
+      capability: "text",
+    });
+    expect(receipt.accountRole).toBe("custom");
+    expect(JSON.stringify(receipt)).not.toContain("owner.private@example.com");
   });
 
   test("selects two distinct named accounts", () => {
     const primary = resolveBrowserAccount({
       config,
-      model: "gemini-3.6-flash",
+      model: "gemini-3.1-pro",
       requestedAccount: "primary-gemini",
       capability: "text",
     });
     const secondary = resolveBrowserAccount({
       config,
-      model: "gemini-3.6-flash",
+      model: "gemini-3.1-pro",
       requestedAccount: "text-only-gemini",
       capability: "text",
     });
@@ -129,7 +193,7 @@ describe("Oracle browser accounts", () => {
         requestedProfile: "missing",
         capability: "text",
       }),
-    ).toThrow(/No Oracle browser account is mapped to profile/);
+    ).toThrow(/No Oracle browser account is mapped to the requested profile/);
   });
 
   test("rejects combined account and profile selection", () => {
@@ -183,7 +247,7 @@ describe("Oracle browser accounts", () => {
       },
     };
     expect(
-      resolveBrowserAccount({ config: sharedRoot, model: "claude-sonnet-5", capability: "text" }),
+      resolveBrowserAccount({ config: sharedRoot, model: "claude-sonnet-5-5", capability: "text" }),
     ).toMatchObject({ chromeProfile: "Profile 1" });
   });
 

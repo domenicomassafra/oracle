@@ -47,7 +47,7 @@ describe("resolveRunOptionsFromConfig", () => {
     expect(runOptions.model).toBe("gemini-3.1-pro");
   });
 
-  it("defaults to gpt-5.5-pro when model not provided", () => {
+  it("retains the API default when model is not provided", () => {
     const { runOptions } = resolveRunOptionsFromConfig({
       prompt: basePrompt,
     });
@@ -529,7 +529,7 @@ describe("resolveRunOptionsFromConfig", () => {
     });
 
     expect(runOptions.model).toBe("gpt-5.1");
-    expect(runOptions.models).toEqual(["gpt-5.1", "gemini-3-pro", "claude-4.6-sonnet"]);
+    expect(runOptions.models).toEqual(["gpt-5.1", "gemini-4-carbon", "claude-sonnet-5-5"]);
   });
 
   it("keeps browser engine for grok when explicitly set", () => {
@@ -542,7 +542,7 @@ describe("resolveRunOptionsFromConfig", () => {
     expect(result.runOptions.model).toBe("grok-4.1");
   });
 
-  it.each(["claude-sonnet-5", "claude-haiku-4.5"] as const)(
+  it.each(["claude-sonnet-5-5", "claude-haiku-5-5"] as const)(
     "keeps browser engine for %s with a known provider config",
     (model) => {
       const result = resolveRunOptionsFromConfig({
@@ -552,7 +552,7 @@ describe("resolveRunOptionsFromConfig", () => {
       });
       expect(result.resolvedEngine).toBe("browser");
       expect(result.runOptions.model).toBe(model);
-      expect(MODEL_CONFIGS[model]).toMatchObject({ provider: "anthropic", pricing: null });
+      expect(MODEL_CONFIGS[model]).toMatchObject({ provider: "anthropic" });
     },
   );
 

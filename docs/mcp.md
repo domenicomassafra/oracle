@@ -45,13 +45,15 @@ Claude Code can call `oracle-mcp` and ask a subscription-backed ChatGPT browser 
 
 - Inputs: `prompt` (required), `files?: string[]` (globs), `model?: string` (defaults to CLI), `engine?: "api" | "browser"` (optional; Oracle follows CLI defaults: `ORACLE_ENGINE` and the effective config first, then API when `OPENAI_API_KEY` is set, otherwise browser), `waitForCompletion?: boolean`, `slug?: string`.
 - Presets: `preset?: "chatgpt-pro-heavy"` applies browser mode + current Pro model alias + extended thinking, unless the request overrides those fields.
-- Browser-only extras: `browserAttachments?: "auto"|"never"|"always"`, `browserBundleFiles?: boolean`, `browserBundleFormat?: "auto"|"text"|"zip"`, `browserThinkingTime?: "light"|"standard"|"extended"|"extra-high"|"pro"|"heavy"`, `browserResearchMode?: "deep"`, `browserFollowUps?: string[]`, `browserArchive?: "auto"|"always"|"never"`, `browserKeepBrowser?: boolean`, `browserModelLabel?: string`, `browserModelStrategy?: "select"|"current"|"ignore"`, `generateImage?: string`, `outputPath?: string`.
+- Browser-only extras: `browserAttachments?: "auto"|"never"|"always"`, `browserBundleFiles?: boolean`, `browserBundleFormat?: "auto"|"text"|"zip"`, `browserThinkingTime?: "light"|"standard"|"extended"|"extra-high"|"pro"|"heavy"|"max"`, `browserResearchMode?: "deep"`, `browserFollowUps?: string[]`, `browserArchive?: "auto"|"always"|"never"`, `browserKeepBrowser?: boolean`, `browserModelLabel?: string`, `browserModelStrategy?: "select"|"strict"|"current"|"ignore"`, `generateImage?: string`, `outputPath?: string`.
 - Browser file uploads: one text/source file stays native, while multiple text/source files default to one bundle. `browserBundleFormat:"auto"` keeps flattened text for text-only uploads and uses ZIP when raw files are present. Set `browserBundleFormat:"zip"` for a filesystem tree, or `browserBundleFiles:true` to force one all-file bundle.
 - Dry runs: set `dryRun: true` to preview the resolved request without creating a session or touching the browser.
 - Behavior: starts a session and runs it with the chosen engine. The compatibility default is `waitForCompletion:true`, which returns final output + metadata in the same call. Set `waitForCompletion:false` to launch a local detached worker and return a durable `sessionId` immediately. If API mode fails because `OPENAI_API_KEY` is missing and you have ChatGPT Pro, retry with `engine: "browser"` or `preset: "chatgpt-pro-heavy"` to use your signed-in ChatGPT session instead of an API key.
-- Local browser consultations select ChatGPT or Gemini from the model, including detached workers. Remote browser services support ChatGPT only; Gemini requests fail before submission.
+- Local browser consultations select ChatGPT, Gemini, Claude, or Grok from the model, including detached workers. Remote browser services support those providers for text runs; Gemini image/video generation and editing are refused before submission. Claude and Grok browser adapters reject direct file attachments, so use API mode for provider uploads.
+- MCP consults use the provider's `accountPool.defaults` entry when an account pool is configured. The tool does not expose explicit account selection; use CLI `--account` or `--profile` when you need a particular profile. Veo video generation remains CLI-only.
+- GPT calls through the MCP consult tool are pinned to `browserModelStrategy:"select"` by the operator policy; other strategy values are rejected for those models.
 - Logging: emits MCP logs (`info` per line, `debug` for streamed chunks with byte sizes). If browser prerequisites are missing, returns an error payload instead of running.
-- Research mode: set `browserResearchMode:"deep"` for broad public-web research and cited reports. Use normal browser runs with `gpt-5.5-pro` + `browserThinkingTime:"extended"` for legacy Pro Extended code review, `gpt-5.6-sol` + `browserThinkingTime:"extra-high"` for Extra High, or `gpt-5.6-sol` + `browserThinkingTime:"pro"` when you explicitly want the current Pro effort tier.
+- Research mode: set `browserResearchMode:"deep"` for broad public-web research and cited reports. Use normal browser runs with `gpt-6.2-astra` + `browserThinkingTime:"extra-high"` for Extra High code review, or `gpt-6-pro` + `browserThinkingTime:"pro"` when you explicitly want the Pro effort tier.
 - Multi-turn consults: set `browserFollowUps:["Challenge your recommendation", "Give the final decision"]` to keep one ChatGPT browser conversation open and ask sequential follow-up prompts. Use one-shot calls for narrow bugs and exact file-set reviews; use multi-turn for ambiguous architecture/product decisions where a challenge pass and final recommendation are useful; use Deep Research for broad public-web work with citations. Oracle never invents follow-ups automatically.
 - Archiving: set `browserArchive:"auto"|"always"|"never"` to control ChatGPT conversation cleanup. `auto` archives only successful browser one-shots after local artifacts are saved, and skips project, Deep Research, multi-turn, failed, and incomplete sessions.
 - Web Search: set `engine:"browser", browserResearchMode:"search"` to explicitly select the English ChatGPT Web Search control. Selection and the staged prompt must be verified before submission. This pilot uses locally controlled Chrome, including attach-running/direct remote Chrome; remote browser-service execution is refused until capability negotiation is available.
@@ -59,7 +61,7 @@ Claude Code can call `oracle-mcp` and ask a subscription-backed ChatGPT browser 
 
 #### Long browser consults from agents
 
-Browser-backed GPT-5.5 Pro and Deep Research consults can legitimately run for many minutes. Start them with `waitForCompletion:false`, then call `wait` with the returned `sessionId`; this keeps the run alive independently of either MCP request and avoids agent-side polling. Start with `dryRun:true` when configuring a new agent, prefer `preset:"chatgpt-pro-heavy"` or `engine:"browser"` explicitly, and inspect the shared session store before retrying a prompt. Detached consult launch currently requires local execution; remote browser-service callers should keep `waitForCompletion:true`. If the browser control plan says Oracle will launch visible Chrome, use attach/remote Chrome when the operator is actively using the computer.
+Browser-backed GPT-6 Pro and Deep Research consults can legitimately run for many minutes. Start them with `waitForCompletion:false`, then call `wait` with the returned `sessionId`; this keeps the run alive independently of either MCP request and avoids agent-side polling. Start with `dryRun:true` when configuring a new agent, prefer `preset:"chatgpt-pro-heavy"` or `engine:"browser"` explicitly, and inspect the shared session store before retrying a prompt. Detached consult launch currently requires local execution; remote browser-service callers should keep `waitForCompletion:true`. If the browser control plan says Oracle will launch visible Chrome, use attach/remote Chrome when the operator is actively using the computer.
 
 ```json
 {
@@ -83,7 +85,7 @@ For generated images, pass an explicit `generateImage` path. That opt-in is impo
 ```json
 {
   "engine": "browser",
-  "model": "gpt-5.5-pro",
+  "model": "gpt-6-pro",
   "prompt": "Create a 9:16 App Store screenshot background for a focus timer.",
   "generateImage": "${ORACLE_HOME_DIR}/generated/focus-timer-bg.png"
 }
@@ -120,9 +122,10 @@ The MCP response includes `structuredContent.images[]` with the saved file path,
 
 ## Launching & usage
 
-- Installed from npm:
+- Installed from upstream npm:
   - One-off: `npx @steipete/oracle oracle-mcp`
   - Global: `oracle-mcp`
+- This fork: after building the checkout and running `npm install -g .`, use the installed `oracle-mcp` binary. The fork is not published to npm.
 - From the repo (contributors):
   - `pnpm build`
   - `pnpm mcp` (or `oracle-mcp` in the repo root)
@@ -131,15 +134,15 @@ The MCP response includes `structuredContent.images[]` with the saved file path,
   {
     "name": "oracle",
     "type": "stdio",
-    "command": "npx",
-    "args": ["@steipete/oracle", "oracle-mcp"]
+    "command": "oracle-mcp",
+    "args": []
   }
   ```
 - Project-scoped Claude (.mcp.json) example:
   ```json
   {
     "mcpServers": {
-      "oracle": { "type": "stdio", "command": "npx", "args": ["@steipete/oracle", "oracle-mcp"] }
+      "oracle": { "type": "stdio", "command": "oracle-mcp", "args": [] }
     }
   }
   ```

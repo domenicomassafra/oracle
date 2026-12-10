@@ -79,31 +79,33 @@ See [OpenAI / Azure / OpenRouter](openai-endpoints.md) and [OpenRouter](openrout
 
 ## Browser mode
 
-| Flag                                                                           | Purpose                                                                                                                      |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `--chatgpt-url <url>`                                                          | Target a ChatGPT workspace / project folder.                                                                                 |
-| `--browser-model-strategy <select\|current\|ignore>`                           | Control ChatGPT model picker.                                                                                                |
-| `--browser-manual-login`                                                       | Use persistent profile + manual login (no Keychain).                                                                         |
-| `--browser-cookie-sync`                                                        | Explicitly copy cookies from live Chrome; prefer manual login because token rotation can invalidate the live session.        |
-| `--browser-attach-running`                                                     | Attach to your already-running Chrome via DevTools.                                                                          |
-| `--browser-tab <ref>`                                                          | Reuse an existing tab (`current`, id, URL, title substring).                                                                 |
-| `--browser-thinking-time <light\|standard\|extended\|extra-high\|pro\|heavy>`  | Effort intensity; `pro` selects the Pro tier and fails closed if unconfirmed, other unmatched tiers keep the current effort. |
-| `--browser-research <mode>`                                                    | Select `off`, `search` (Web Search), or `deep` (Deep Research); default off.                                                 |
-| `--browser-follow-up <prompt>`                                                 | Multi-turn in the same ChatGPT conversation.                                                                                 |
-| `--browser-port <port>`                                                        | Pin Chrome DevTools port.                                                                                                    |
-| `--browser-inline-cookies[(-file)] <…>`                                        | Supply cookies inline (no Keychain / Chrome).                                                                                |
-| `--browser-timeout`, `--browser-input-timeout`, `--browser-attachment-timeout` | Overall / input / attachment readiness timeouts (h/m/s/ms).                                                                  |
-| `--browser-recheck-delay`, `--browser-recheck-timeout`                         | Delayed retry after a timeout.                                                                                               |
-| `--browser-auto-reattach-delay/-interval/-timeout`                             | Poll the existing tab when ChatGPT redirects mid-load.                                                                       |
-| `--browser-reuse-wait`                                                         | Wait for shared Chrome profile before launching.                                                                             |
-| `--browser-profile-lock-timeout`                                               | Wait for the manual-login profile lock.                                                                                      |
-| `--browser-max-concurrent-tabs`                                                | Soft limit for shared-profile parallel runs (default 3).                                                                     |
-| `--browser-keep-browser`                                                       | Keep the browser open after the run.                                                                                         |
-| `--browser-headless`, `--browser-hide-window`                                  | Visibility controls.                                                                                                         |
-| `--browser-no-focus`, `--no-browser-no-focus`                                  | Keep Chrome in the background during launch, new tabs, and send; a reattach that relaunches Chrome can still activate it.    |
-| `--browser-attachments <auto\|never\|always>`                                  | Attach files inline vs upload.                                                                                               |
-| `--browser-bundle-files`, `--browser-bundle-format <auto\|text\|zip>`          | Multi-file source uploads bundle by default; `auto` keeps flattened text unless ZIP is selected or raw files are present.    |
-| `--browser-chrome-path`, `--browser-cookie-path`                               | Override Chrome / cookie store discovery (Linux / Windows).                                                                  |
+| Flag                                                                               | Purpose                                                                                                                   |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--chatgpt-url <url>`                                                              | Target a ChatGPT workspace / project folder.                                                                              |
+| `--browser-model-strategy <select\|strict\|current\|ignore>`                       | Control ChatGPT model picker; `strict` refuses to submit without readable model evidence.                                 |
+| `--account <id>`                                                                   | Select a named browser account from `accountPool`.                                                                        |
+| `--profile <name>`                                                                 | Select a browser account by its friendly profile name; mutually exclusive with `--account`.                               |
+| `--browser-manual-login`                                                           | Use persistent profile + manual login (no Keychain).                                                                      |
+| `--browser-cookie-sync`                                                            | Explicitly copy cookies from live Chrome; prefer manual login because token rotation can invalidate the live session.     |
+| `--browser-attach-running`                                                         | Attach to your already-running Chrome via DevTools.                                                                       |
+| `--browser-tab <ref>`                                                              | Reuse an existing tab (`current`, id, URL, title substring).                                                              |
+| `--browser-thinking-time <light\|standard\|extended\|extra-high\|pro\|heavy\|max>` | Effort intensity; Pro and Max fail closed if the requested tier cannot be confirmed.                                      |
+| `--browser-research <mode>`                                                        | Select `off`, `search` (Web Search), or `deep` (Deep Research); default off.                                              |
+| `--browser-follow-up <prompt>`                                                     | Multi-turn in the same ChatGPT conversation.                                                                              |
+| `--browser-port <port>`                                                            | Pin Chrome DevTools port.                                                                                                 |
+| `--browser-inline-cookies[(-file)] <…>`                                            | Supply cookies inline (no Keychain / Chrome).                                                                             |
+| `--browser-timeout`, `--browser-input-timeout`, `--browser-attachment-timeout`     | Overall / input / attachment readiness timeouts (h/m/s/ms).                                                               |
+| `--browser-recheck-delay`, `--browser-recheck-timeout`                             | Delayed retry after a timeout.                                                                                            |
+| `--browser-auto-reattach-delay/-interval/-timeout`                                 | Poll the existing tab when ChatGPT redirects mid-load.                                                                    |
+| `--browser-reuse-wait`                                                             | Wait for shared Chrome profile before launching.                                                                          |
+| `--browser-profile-lock-timeout`                                                   | Wait for the manual-login profile lock.                                                                                   |
+| `--browser-max-concurrent-tabs`                                                    | Soft limit for shared-profile parallel runs (default 3).                                                                  |
+| `--browser-keep-browser`                                                           | Keep the browser open after the run.                                                                                      |
+| `--browser-headless`, `--browser-hide-window`                                      | Visibility controls.                                                                                                      |
+| `--browser-no-focus`, `--no-browser-no-focus`                                      | Keep Chrome in the background during launch, new tabs, and send; a reattach that relaunches Chrome can still activate it. |
+| `--browser-attachments <auto\|never\|always>`                                      | Attach files inline vs upload.                                                                                            |
+| `--browser-bundle-files`, `--browser-bundle-format <auto\|text\|zip>`              | Multi-file source uploads bundle by default; `auto` keeps flattened text unless ZIP is selected or raw files are present. |
+| `--browser-chrome-path`, `--browser-cookie-path`                                   | Override Chrome / cookie store discovery (Linux / Windows).                                                               |
 
 See [Browser Mode](browser-mode.md) for usage.
 
@@ -114,18 +116,20 @@ See [Browser Mode](browser-mode.md) for usage.
 | `--remote-host <host:port>`           | Use a remote `oracle serve` host.                                                                 |
 | `--remote-token <secret>`             | Auth for the remote host.                                                                         |
 | `--remote-chrome <host:port>`         | Attach to an existing remote Chrome session.                                                      |
+| `serve --token-file <path>`           | Read the remote service access token from a file instead of passing it as a CLI argument.         |
 | `serve --max-concurrent-runs <count>` | Opt into bounded concurrent admission; effective capacity cannot exceed the host browser tab cap. |
 | `serve --max-queued-runs <count>`     | Waiting requests in opt-in mode (default 8; zero disables waiting).                               |
 
 ## Image / media (browser)
 
-| Flag                      | Purpose                                                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `--generate-image <file>` | Save generated image (Gemini browser; ChatGPT also saves artifacts).                                                           |
-| `--generate-video <file>` | Generate a Veo video with Gemini web and save the `.mp4`; `--file <image>` is the starting image (Gemini browser, local only). |
-| `--edit-image <file>`     | Edit an image (Gemini browser).                                                                                                |
-| `--aspect <ratio>`        | Aspect ratio for image gen.                                                                                                    |
-| `--youtube <url>`         | Analyze a YouTube video (Gemini browser).                                                                                      |
+| Flag                                      | Purpose                                                                                       |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `--generate-image <file>`                 | Save generated image (Gemini browser; ChatGPT also saves artifacts).                          |
+| `--edit-image <file>`                     | Edit an image (Gemini browser).                                                               |
+| `--aspect <ratio>`                        | Aspect ratio for image gen.                                                                   |
+| `--youtube <url>`                         | Analyze a YouTube video (Gemini browser).                                                     |
+| `--generate-video <file>`                 | Generate a Veo video through local Gemini web and save the MP4; remote generation is refused. |
+| `--gemini-browser-mode <auto\|http\|dom>` | Choose Gemini's cookie HTTP client or opt-in DOM transport.                                   |
 
 ## Stale session detection
 
@@ -157,3 +161,5 @@ See [Browser Mode](browser-mode.md) for usage.
 - [Configuration](configuration.md) — `~/.oracle/config.json` and project `.oracle/config.json` defaults.
 
 Provider-native evidence: `--browser-capture-provider-native` saves the full ChatGPT conversation record and independent text digests with session artifacts. It is opt-in; `--no-browser-capture-provider-native` overrides a saved preference. See [provider-native evidence](browser-mode.md#provider-native-conversation-evidence) for retained data, fidelity, and fallback behavior.
+
+- `--gemini-browser-mode auto|http|dom`: choose the local Gemini browser transport. `dom` is an experimental, text-only opt-in for Extended Thinking or Deep Think; unsupported operations and selection failures abort without HTTP fallback. See [Gemini](gemini.md#opt-in-thinking-dom-transport).

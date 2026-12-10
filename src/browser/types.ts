@@ -12,7 +12,7 @@ import type { ThinkingTimeLevel } from "../oracle/types.js";
 
 export type ChromeClient = Awaited<ReturnType<typeof CDP>>;
 export type CookieParam = Protocol.Network.CookieParam;
-export type BrowserModelStrategy = "select" | "current" | "ignore";
+export type BrowserModelStrategy = "select" | "strict" | "current" | "ignore";
 export type BrowserResearchMode = "off" | "search" | "deep";
 export type BrowserArchiveMode = "auto" | "always" | "never";
 
@@ -84,7 +84,7 @@ export interface BrowserAutomationConfig {
     adapter: string;
     accountRole: string;
     profileKey: string;
-    capability: "text" | "image";
+    capability: "text" | "image" | "video";
   };
   chromeProfile?: string | null;
   chromePath?: string | null;

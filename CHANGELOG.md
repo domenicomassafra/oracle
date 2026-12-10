@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.26.1 - 2026-12-10
+
+**Highlights:** Keep the upstream 0.26.0 model catalog and add Claude/Grok browser routing, isolated account pools, and Gemini Veo video generation.
+
+- Upstream: sync the current model catalog, defaults, strict browser selection, Gemini web allowlist, and provider fixes from 0.26.0.
+- Browser: add a Claude 5.5 adapter for `claude.ai` with verified picker selection, plus an experimental Grok 4.1 adapter for `grok.com` whose Veloce selection is recorded as unverified.
+- Accounts: add isolated browser account pools with provider defaults and `text`, `image`, and `video` capabilities; expose `--account` and `--profile`, and redact account identifiers from receipts and selection errors.
+- Gemini: add local Veo video generation through `--generate-video`, with account selection routed through the `video` capability.
+- Claude API: preserve prompt text across segmented input blocks, stream partial output progressively, and use adaptive thinking for Claude 5.5 models.
+- Search: honor model `supportsSearch` metadata before attaching provider search tools.
+
+## 0.26.0 - 2026-12-09
+
+**Highlights:** Use GPT-6 Pro by default for browser runs and opt into Gemini Extended Thinking through the local DOM transport.
+
+- Browser: default omitted CLI/MCP model requests to GPT-6 Pro, preserve the API default and explicit/saved model or effort preferences, and explain how to recover when Pro is unavailable. Thanks @jamesyc (#512).
+
+- Gemini: add explicit local `--gemini-browser-mode dom` for text-only Extended Thinking and verify thinking-mode titles, accessible labels, and subtitles without HTTP fallback. Thanks @Gerry9000 (#511).
+
+[npm](https://www.npmjs.com/package/@steipete/oracle/v/0.26.0) · [Registry tarball](https://registry.npmjs.org/@steipete/oracle/-/oracle-0.26.0.tgz) · [Integrity metadata](https://registry.npmjs.org/@steipete%2foracle/0.26.0) · [CI proof](https://github.com/steipete/oracle/actions/runs/48219705675)
+
+## 0.25.0 - 2026-12-05
+
+**Highlights:** Review with current OpenAI, Claude 5, and Gemini models, and verify browser model families and Max effort precisely.
+
+- Models: default to GPT-6.2 Astra, Claude Opus 5.5, and Gemini 4 Carbon; add current public GPT, Claude 5, and Gemini catalogs with pricing, budgets, effort validation, compatibility aliases, and retirement guidance.
+- Browser: match current ChatGPT Work model families and versions exactly, resolve `latest` to the current model, verify Max and Pro effort suffixes independently, and reject unverified new Gemini web routes instead of substituting a model.
+
+- Browser: recognize the open chat's header “Chat actions” menu for archiving and avoid falling back to composer or sidebar controls. Thanks @larsmartens (#639).
+- Browser: add opt-in `--browser-model-strategy strict` to reject missing model-label evidence before submission, including read-only verification on follow-ups. Thanks @postoso (#501).
+- Docs: explain attachment focus recovery, duplicate-session checks, browser response deadlines, and persistent-profile challenge recovery. Thanks @zianai and @hoyanhan (#498, #542).
+
+[npm](https://www.npmjs.com/package/@steipete/oracle/v/0.25.0) · [Registry tarball](https://registry.npmjs.org/@steipete/oracle/-/oracle-0.25.0.tgz) · [Integrity metadata](https://registry.npmjs.org/@steipete%2foracle/0.25.0) · [CI proof](https://github.com/steipete/oracle/actions/runs/47599033839)
+
 ## 0.24.1 - 2026-12-06
 
 - Skill: image section explains remote mode (ChatGPT yes, Gemini no), when an image is ready, background runs, and account and chat cleanup.

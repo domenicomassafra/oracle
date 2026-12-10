@@ -1,39 +1,36 @@
 ---
 title: Mythical Pro Agents
-description: "The frontier 'Pro' model lineup Oracle speaks to — GPT-5.5 Pro, Gemini 3.1 Pro, Claude Opus, Deep Research — and when to reach for each."
+description: "The frontier model lineup Oracle speaks to — GPT-6.2 Astra, Gemini 4, Claude 5.5, Grok 4.1, and Deep Research — and when to reach for each."
 ---
 
 The headline frontier models — the ones marked **Pro** — are slow, expensive, and gated behind separate consumer subscriptions or per-token bills. Oracle is the single CLI that talks to all of them with the same flags, the same session store, and the same bundling rules.
 
 ## The lineup
 
-| Model                 | Engine         | API id                  | Browser model picker      | Speciality                                  |
-| --------------------- | -------------- | ----------------------- | ------------------------- | ------------------------------------------- |
-| GPT-5.5 Pro           | API or browser | `gpt-5.5-pro` (default) | "GPT-5.5 Pro" / "5.5 Pro" | Long-form code review, planning             |
-| GPT-5.5               | API or browser | `gpt-5.5`               | "GPT-5.5"                 | Fast everyday consults                      |
-| GPT-5.4 Pro           | API or browser | `gpt-5.4-pro`           | "5.4 Pro"                 | Mature Pro workflow                         |
-| GPT-5.4               | API or browser | `gpt-5.4`               | "GPT-5.4"                 | Mid-tier general                            |
-| GPT-5.2 Pro           | API or browser | `gpt-5.2-pro`           | "5.2 Pro"                 | Heavy reasoning                             |
-| GPT-5.2               | API or browser | `gpt-5.2`               | "GPT-5.2"                 | Mid-tier                                    |
-| GPT-5.1 Pro           | API or browser | `gpt-5.1-pro`           | "5.1 Pro"                 | Long context                                |
-| GPT-5.1               | API or browser | `gpt-5.1`               | "GPT-5.1"                 | General                                     |
-| GPT-5.1 Codex         | API only       | `gpt-5.1-codex`         | —                         | Code generation                             |
-| Gemini 3.1 Pro        | API or browser | `gemini-3.1-pro`        | "3.1 Pro"                 | Long-context multimodal, image gen, YouTube |
-| Gemini 3.5 Flash      | API or browser | `gemini-3.5-flash`      | "3.5 Flash"               | Fast all-around Gemini work                 |
-| Gemini 3.1 Flash-Lite | API or browser | `gemini-3.1-flash-lite` | "3.1 Flash-Lite"          | Lowest-cost, fastest Gemini work            |
-| Claude Opus 4.1       | API only       | `claude-4.1-opus`       | —                         | Deepest single-shot reasoning               |
-| Claude Sonnet 4.6     | API only       | `claude-4.6-sonnet`     | —                         | Fast Claude                                 |
+See the [current catalog](models.md) for verified IDs, prices, limits, and retirements.
+
+| Model                     | Engine              | ID                                       | Role                           |
+| ------------------------- | ------------------- | ---------------------------------------- | ------------------------------ |
+| GPT-6.2 Astra             | API or ChatGPT Work | `gpt-6.2-astra` (default)                | Demanding review and reasoning |
+| GPT-6.2 Sol               | API or ChatGPT Work | `gpt-6.2-sol`                            | Everyday work at lower cost    |
+| Gemini 4 Carbon           | API                 | `gemini-4-carbon`                        | Complex reasoning              |
+| Gemini 4 Neon / Hydrogen  | API                 | `gemini-4-neon` / `gemini-4-hydrogen`    | Faster Gemini work             |
+| Gemini 3.1 Pro            | API or browser      | `gemini-3.1-pro`                         | Existing Gemini web features   |
+| Claude Fable 5.2          | API or Claude web   | `claude-fable-5-2`                       | Demanding reasoning            |
+| Claude Opus 5.5           | API or Claude web   | `claude-opus-5-5`                        | General Claude default         |
+| Claude Sonnet / Haiku 5.5 | API or Claude web   | `claude-sonnet-5-5` / `claude-haiku-5-5` | Faster Claude work             |
+| Grok 4.1                  | API or Grok web     | `grok-4.1`                               | xAI reasoning and web search   |
 
 Plus any **OpenRouter** id — e.g. `minimax/minimax-m2`, `openai/gpt-4o-mini`, `qwen/qwen-2.5-coder-32b-instruct` — when you set `OPENROUTER_API_KEY`.
 
 ## When to reach for which
 
-### GPT-5.5 Pro (default)
+### GPT-6.2 Astra (default)
 
-The current "Oracle of last resort." Slow (10 minutes typical, hour+ for huge bundles), expensive on API, free if you have ChatGPT Pro. Best for: **long-form architecture review, multi-file refactors, gnarly bugs that need to chew on the whole repo.**
+Choose Astra for demanding architecture reviews and complex bugs. API reasoning effort defaults to medium; increase it deliberately or use `--reasoning-mode pro` when the extra work is justified. Browser availability depends on the active Chat/Work surface.
 
 ```bash
-oracle --engine browser --model gpt-5.5-pro \
+oracle --engine browser --model gpt-6.2-astra \
   -p "Plan the auth migration end-to-end" \
   --file "src/auth/**" --file "docs/auth.md"
 ```
@@ -48,13 +45,24 @@ oracle --engine browser --model gemini-3.1-pro \
   --generate-image out.png --aspect 1:1
 ```
 
-### Claude Opus 4.1
+### Claude Opus 5.5
 
-API-only. Best at sustained reasoning over a single tightly-scoped problem; lower hallucination rate on tricky code than Pro GPT models in our experience. Use when the task is "reason carefully" rather than "write a lot."
+Use the Anthropic API for direct file uploads and predictable API usage, or the signed-in Claude web adapter when you want the website's search and research features. The browser adapter verifies the selected Claude 5.5 model before submitting.
 
 ```bash
 oracle -p "Audit this state machine for unreachable transitions" \
-  --model claude-4.1-opus --file "src/state/**"
+  --model claude-opus-5-5 --file "src/state/**"
+```
+
+For a web-backed Claude conversation, add `--engine browser`; the same model ID selects the matching Claude 5.5 option in the website picker.
+
+### Grok 4.1
+
+Use `--engine api` with `XAI_API_KEY` for verified model routing and direct file context. The experimental Grok web adapter uses a signed-in `grok.com` session; its Veloce mode is best-effort and the session records model selection as unverified.
+
+```bash
+oracle --engine browser --model grok-4.1 \
+  -p "Research the latest public changes in this repository"
 ```
 
 ### Multi-model triangulation
@@ -63,7 +71,7 @@ When the answer matters, ask three:
 
 ```bash
 oracle -p "Will this migration corrupt user data under concurrent writes?" \
-  --models gpt-5.5-pro,gemini-3.1-pro,claude-4.1-opus \
+  --models gpt-6.2-astra,gemini-4-carbon,claude-opus-5-5 \
   --file "migrations/0042_user_schema.sql" \
   --file "src/db/**"
 ```
@@ -75,7 +83,7 @@ Oracle aggregates per-model cost in the run summary. See [Multi-model](multimode
 Browser mode can flip ChatGPT into Deep Research mode for cited reports:
 
 ```bash
-oracle --engine browser --model gpt-5.5-pro \
+oracle --engine browser --model gpt-6.2-astra \
   --browser-research deep \
   -p "Survey approaches for embedded vector search in a Rust app, with citations"
 ```
@@ -91,38 +99,44 @@ Pro / Thinking models in browser mode accept a `--browser-thinking-time` knob:
 | `light`      | Instant / Quick                                     |
 | `standard`   | Medium / Standard                                   |
 | `extended`   | High / Pro Extended / Thinking Extended             |
-| `extra-high` | Extra High (GPT-5.6 Sol non-Pro max)                |
+| `extra-high` | Extra High on supported GPT-6 models                |
 | `heavy`      | Matching Heavy row; otherwise keep the current tier |
+| `max`        | Public Max tier; requires confirmed selection       |
 
 ```bash
-oracle --engine browser --model gpt-5.5-pro \
+oracle --engine browser --model gpt-6.2-astra \
   --browser-thinking-time extended \
   -p "Refactor this hot path" --file "src/render/**"
 ```
 
 ## Pricing notes (rough heuristics, not contracts)
 
-- **GPT-5.x Pro** (API): tokens cost meaningfully more than non-Pro. Watch the run summary.
-- **GPT-5.x Pro** (browser): "free" with ChatGPT Pro / Plus subscription, but slow.
-- **Gemini 3.1 Pro / 3.5 Flash / 3.1 Flash-Lite** (browser): available through a signed-in Google account, subject to account access.
-- **Claude Opus 4.1**: per-token API only.
+- **GPT-6.2 Astra / Sol** (API): token prices vary by model and effort. Watch the run summary.
+- **GPT-6 Pro** (browser): available through an eligible signed-in ChatGPT account.
+- **Gemini 3.1 Pro** (browser): available through a signed-in Google account, subject to account access.
+- **Claude 5.5**: per-token API or an eligible signed-in Claude web account.
+- **Grok 4.1**: per-token API or a signed-in Grok web account; web model selection remains unverified.
 - **OpenRouter ids**: pricing varies wildly per provider; always preview with `--dry-run summary`.
 
 `--files-report` plus `--dry-run summary` is the right reflex before any Pro run on a large bundle. Token counts ≠ dollars, but they're a close-enough proxy.
 
 ## Engine compatibility
 
-| Capability                 | API               | Browser (ChatGPT)    | Browser (Gemini) |
-| -------------------------- | ----------------- | -------------------- | ---------------- |
-| GPT-5.x family             | ✅                | ✅                   | —                |
-| Gemini 3.1 Pro / Flash     | ✅                | —                    | ✅               |
-| Claude Sonnet / Opus       | ✅                | —                    | —                |
-| OpenRouter ids             | ✅                | —                    | —                |
-| Multi-model in one run     | ✅                | —                    | —                |
-| Followup / lineage         | ✅ (OpenAI/Azure) | partial (multi-turn) | —                |
-| Image generation           | —                 | ✅                   | ✅               |
-| YouTube analysis           | —                 | —                    | ✅               |
-| Deep Research              | —                 | ✅                   | —                |
-| `--render --copy` fallback | ✅                | ✅                   | ✅               |
+| Capability                 | API               | ChatGPT web | Gemini web | Claude web | Grok web |
+| -------------------------- | ----------------- | ----------- | ---------- | ---------- | -------- |
+| GPT-6 family               | ✅                | ✅          | —          | —          | —        |
+| Gemini 3.1 Pro             | ✅                | —           | ✅         | —          | —        |
+| Claude 5.5                 | ✅                | —           | —          | ✅         | —        |
+| Grok 4.1                   | ✅                | —           | —          | —          | ⚠️       |
+| OpenRouter ids             | ✅                | —           | —          | —          | —        |
+| Multi-model in one run     | ✅                | —           | —          | —          | —        |
+| Followup / lineage         | ✅ (OpenAI/Azure) | partial     | —          | —          | —        |
+| Image generation           | —                 | ✅          | ✅         | —          | —        |
+| Video generation (Veo)     | —                 | —           | ✅         | —          | —        |
+| YouTube analysis           | —                 | —           | ✅         | —          | —        |
+| Deep Research              | —                 | ✅          | —          | —          | —        |
+| `--render --copy` fallback | ✅                | ✅          | ✅         | ✅         | ✅       |
+
+`⚠️` means the web adapter can submit through the provider site, but its model-selection evidence is explicitly unverified.
 
 See provider-specific docs for the gory details: [OpenAI / Azure / OpenRouter](openai-endpoints.md), [Gemini](gemini.md), [Anthropic](anthropic.md), [Grok](grok.md).

@@ -44,6 +44,10 @@ async function callClaude({
     ],
     stream,
   };
+  if (/^claude-(?:fable-5-2|opus-5-5|sonnet-5-5|haiku-5-5)$/.test(model)) {
+    payload.thinking = { type: "adaptive" };
+    if (body.reasoning?.effort) payload.output_config = { effort: body.reasoning.effort };
+  }
 
   return fetch(url, {
     method: "POST",

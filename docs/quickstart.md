@@ -7,11 +7,11 @@ This walks through the minimum to get a useful answer back. If you haven't insta
 
 ## 1. Pick a mode
 
-| Mode    | When to use it                                                     | What you need                             |
-| ------- | ------------------------------------------------------------------ | ----------------------------------------- |
-| API     | You have an API key and want reliability + multi-model.            | `OPENAI_API_KEY` (or Gemini / Anthropic). |
-| Browser | You have a ChatGPT Plus/Pro account and want GPT-5.5 Pro for free. | Chrome on macOS / Linux / Windows.        |
-| Render  | Air-gapped review, paste into the model of your choice.            | Just Oracle.                              |
+| Mode    | When to use it                                                 | What you need                             |
+| ------- | -------------------------------------------------------------- | ----------------------------------------- |
+| API     | You have an API key and want reliability + multi-model.        | `OPENAI_API_KEY` (or Gemini / Anthropic). |
+| Browser | You have a signed-in ChatGPT, Gemini, Claude, or Grok account. | Chrome on macOS / Linux / Windows.        |
+| Render  | Air-gapped review, paste into the model of your choice.        | Just Oracle.                              |
 
 If both are available Oracle picks API by default (cheaper to short-circuit). Override per-run with `--engine browser`.
 
@@ -75,12 +75,12 @@ oracle --dry-run summary --files-report \
 Check keys/routes first:
 
 ```bash
-oracle doctor --providers --models gpt-5.5-pro,gemini-3-pro,claude-4.6-sonnet
+oracle doctor --providers --models gpt-6.2-astra,gemini-4-carbon,claude-opus-5-5,grok-4.1
 ```
 
 ```bash
 oracle -p "Cross-check the data layer assumptions" \
-  --models gpt-5.5-pro,gemini-3-pro,claude-4.6-sonnet \
+  --models gpt-6.2-astra,gemini-4-carbon,claude-opus-5-5,grok-4.1 \
   --allow-partial --write-output /tmp/oracle-panel.md \
   --file "src/**/*.ts"
 ```
@@ -95,7 +95,7 @@ oracle --perf-trace --perf-trace-path /tmp/oracle-perf.json --dry-run summary -p
 
 ## 5. Reattach to a long run
 
-GPT-5.x Pro replies can take 10 minutes to over an hour. API runs detach by default; reattach later:
+Long GPT-6 Pro, Deep Research, and API runs can take several minutes. API runs detach by default; reattach later:
 
 ```bash
 oracle status --hours 24
@@ -109,8 +109,8 @@ For browser runs, `--browser-auto-reattach-*` polls the existing ChatGPT tab whe
 Drop this in `AGENTS.md` or `CLAUDE.md`:
 
 ```
-- Oracle bundles a prompt plus the right files so a Pro model (GPT-5.5 Pro, Gemini 3 Pro, Claude Opus) can answer. Use when stuck, debugging, or reviewing.
-- Run `npx -y @steipete/oracle --help` once per session before first use.
+- Oracle bundles a prompt plus the right files so a frontier model (GPT-6.2 Astra, Gemini 4, Claude Opus 5.5, Grok 4.1) can answer. Use when stuck, debugging, or reviewing.
+- Run `oracle --help --verbose` once per session before first use.
 ```
 
 Or wire MCP — see [MCP](mcp.md) and [Agents](agents.md).

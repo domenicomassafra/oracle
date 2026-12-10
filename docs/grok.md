@@ -1,16 +1,21 @@
-# Grok 4.1 (xAI) Support
+# Grok 4.1 (xAI)
 
-Status: **experimental** (November 21, 2025)  
-Owner: Oracle CLI
+Oracle supports Grok through the xAI Responses API and an experimental browser adapter.
+
+## API mode
 
 - Model key: `grok-4.1` (mapped to API id `grok-4-1-fast-reasoning`). Alias: `grok`.
-- Endpoint: defaults to `https://api.x.ai/v1` or `XAI_BASE_URL`. Uses the OpenAI **Responses API** surface.
+- Endpoint: defaults to `https://api.x.ai/v1` or `XAI_BASE_URL`.
 - Auth: `XAI_API_KEY`.
-- Background runs: **not supported** by the Grok API (requests with `background: true` are rejected). Oracle forces foreground streaming even if `--background` is set.
-- Search tools: Grok expects `web_search`; OpenAI’s `web_search_preview` is not accepted.
-- Pricing (preview): $0.20 / 1M input tokens, $0.50 / 1M output tokens; 2M token context.
+- Background runs are not supported; Oracle forces foreground streaming.
+- Search uses xAI's `web_search` tool rather than OpenAI's `web_search_preview`.
+- Pass `--base-url` to override the endpoint.
 
-Notes:
+## Grok web mode
 
-- If you supply `--base-url`, it overrides the default xAI endpoint.
-- Browser engine is not supported for Grok; Oracle coerces `--engine browser` to `api`.
+```bash
+oracle --engine browser --model grok-4.1 \
+  -p "Summarize the latest public changes in this project"
+```
+
+The browser adapter uses the signed-in `grok.com` session and currently selects the Veloce/Fast mode best-effort. The website does not expose a stable selected-model identity, so Oracle records model selection as **unverified**. Use API mode when exact model identity or direct file uploads are required. The adapter requires an existing signed-in Chrome profile and accepts prompt text only. Select an isolated account with `--account <id>` or `--profile <name>` when `accountPool` is configured.

@@ -4,7 +4,12 @@ import { parseDuration } from "../duration.js";
 import path from "node:path";
 import fg from "fast-glob";
 import type { ModelName, PreviewMode } from "../oracle.js";
-import { DEFAULT_MODEL, MODEL_CONFIGS } from "../oracle/config.js";
+import {
+  DEFAULT_CLAUDE_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_MODEL,
+  MODEL_CONFIGS,
+} from "../oracle/config.js";
 import { normalizeThinkingTimeLevel } from "../oracle/thinkingTime.js";
 import type { ThinkingTimeLevel } from "../oracle/types.js";
 
@@ -165,7 +170,7 @@ export function parseThinkingTimeOption(value: string): ThinkingTimeLevel {
     return normalized;
   }
   throw new InvalidArgumentError(
-    'Thinking time must be one of "light", "standard", "extended", "extra-high", "pro", "heavy", or a ChatGPT UI alias like "instant", "medium", "high", or "xhigh".',
+    'Thinking time must be one of "light", "standard", "extended", "extra-high", "pro", "heavy", "max", or a ChatGPT UI alias like "instant", "medium", "high", or "xhigh".',
   );
 }
 
@@ -221,30 +226,42 @@ function isGeminiDeepThinkAlias(normalized: string): boolean {
   );
 }
 
+function resolveCurrentModelAlias(normalized: string): ModelName | undefined {
+  if (normalized === "latest") return DEFAULT_MODEL;
+  if (normalized === "claude") return DEFAULT_CLAUDE_MODEL;
+  if (normalized === "gemini") return DEFAULT_GEMINI_MODEL;
+  const aliases: Record<string, ModelName> = {
+    sonnet: "claude-sonnet-5-5",
+    opus: "claude-opus-5-5",
+    haiku: "claude-haiku-5-5",
+    fable: "claude-fable-5-2",
+    "claude-sonnet-4-6": "claude-4.6-sonnet",
+    "claude-opus-4-1": "claude-4.1-opus",
+  };
+  if (aliases[normalized]) return aliases[normalized];
+  // Public display labels only; explicit unknown provider IDs must pass through.
+  const slug = normalized.replace(/\s+/g, "-");
+  if (Object.hasOwn(MODEL_CONFIGS, slug)) return slug;
+  const claudeLabel = slug.match(/^claude-(fable|opus|sonnet|haiku)-(\d+)\.(\d+)$/);
+  if (claudeLabel) {
+    const id = `claude-${claudeLabel[1]}-${claudeLabel[2]}-${claudeLabel[3]}`;
+    if (Object.hasOwn(MODEL_CONFIGS, id)) return id;
+  }
+  return undefined;
+}
+
 export function resolveApiModel(modelValue: string): ModelName {
   const normalized = normalizeModelOption(modelValue).toLowerCase();
-  if (
-    !normalized.includes("/") &&
-    normalized.includes("claude") &&
-    normalized.includes("sonnet") &&
-    normalized.includes("5")
-  ) {
-    return "claude-sonnet-5";
-  }
-  if (
-    !normalized.includes("/") &&
-    normalized.includes("claude") &&
-    normalized.includes("haiku") &&
-    normalized.includes("4.5")
-  ) {
-    return "claude-haiku-4.5";
-  }
   if (normalized in MODEL_CONFIGS) {
     return normalized as ModelName;
   }
   if (normalized.includes("/")) {
     return normalized as ModelName;
   }
+  const currentAlias = resolveCurrentModelAlias(normalized);
+  if (currentAlias) return currentAlias;
+  if (normalized.startsWith("claude-")) return normalized;
+  if (/^gemini-[0-9]/.test(normalized) && !isGeminiDeepThinkAlias(normalized)) return normalized;
   if (isGpt6ProAlias(normalized)) {
     throw new InvalidArgumentError(
       "GPT-6 Pro is an API reasoning mode, not a model slug. Use --model gpt-6-astra --reasoning-mode pro (or --engine browser --model gpt-6-pro).",
@@ -312,18 +329,15 @@ export function resolveApiModel(modelValue: string): ModelName {
     );
   }
   if (normalized.includes("gemini")) {
-    if (normalized.includes("3.5") && normalized.includes("flash") && normalized.includes("lite")) {
-      return "gemini-3.5-flash-lite";
-    }
-    if (normalized.includes("3.6") && normalized.includes("flash")) {
-      return "gemini-3.6-flash";
+    if (normalized.includes("3.5") && normalized.includes("flash")) {
+      return "gemini-3.5-flash";
     }
     if (
       (normalized.includes("3.1") || normalized.includes("3_1")) &&
       normalized.includes("flash") &&
       normalized.includes("lite")
     ) {
-      return "gemini-3.5-flash-lite";
+      return "gemini-3.1-flash-lite";
     }
     if (normalized.includes("3.1") || normalized.includes("3_1")) {
       return "gemini-3.1-pro";
@@ -353,21 +367,11 @@ export function isGpt56BrowserLabel(modelValue: string): boolean {
 
 export function inferModelFromLabel(modelValue: string): ModelName {
   const normalized = normalizeModelOption(modelValue).toLowerCase();
-  if (
-    !normalized.includes("/") &&
-    normalized.includes("claude") &&
-    normalized.includes("sonnet") &&
-    normalized.includes("5")
-  ) {
-    return "claude-sonnet-5";
-  }
-  if (
-    !normalized.includes("/") &&
-    normalized.includes("claude") &&
-    normalized.includes("haiku") &&
-    normalized.includes("4.5")
-  ) {
-    return "claude-haiku-4.5";
+  const explicitGpt56 = parseBrowserGpt56Label(normalized);
+  if (explicitGpt56 && explicitGpt56.variant && explicitGpt56.variant !== "sol") {
+    throw new InvalidArgumentError(
+      `Unknown GPT-5.6 browser variant "${explicitGpt56.variant}". Use gpt-5.6 or gpt-5.6-sol.`,
+    );
   }
   if (!normalized) {
     return DEFAULT_MODEL;
@@ -378,6 +382,8 @@ export function inferModelFromLabel(modelValue: string): ModelName {
   if (normalized.includes("/")) {
     return normalized as ModelName;
   }
+  const currentAlias = resolveCurrentModelAlias(normalized);
+  if (currentAlias) return currentAlias;
   // gpt-6 / gpt-6-pro / latest: ChatGPT's GPT-6 Astra model. The browser-only -pro alias
   // is passed through so its Pro tier default survives (resolveDefaultBrowserThinkingTime).
   if (isGpt6ProAlias(normalized)) {
@@ -402,18 +408,15 @@ export function inferModelFromLabel(modelValue: string): ModelName {
     return "gemini-3-pro-deep-think" as ModelName;
   }
   if (normalized.includes("gemini")) {
-    if (normalized.includes("3.5") && normalized.includes("flash") && normalized.includes("lite")) {
-      return "gemini-3.5-flash-lite";
-    }
-    if (normalized.includes("3.6") && normalized.includes("flash")) {
-      return "gemini-3.6-flash";
+    if (normalized.includes("3.5") && normalized.includes("flash")) {
+      return "gemini-3.5-flash";
     }
     if (
       (normalized.includes("3.1") || normalized.includes("3_1")) &&
       normalized.includes("flash") &&
       normalized.includes("lite")
     ) {
-      return "gemini-3.5-flash-lite";
+      return "gemini-3.1-flash-lite";
     }
     if (normalized.includes("3.1") || normalized.includes("3_1")) {
       return "gemini-3.1-pro";

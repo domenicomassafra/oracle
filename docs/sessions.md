@@ -74,7 +74,7 @@ Reattach: oracle session 20260515-name-panel
 To keep the original CLI attached until completion, pass `--wait`:
 
 ```bash
-oracle --wait --model gpt-5.5-pro -p "Long architecture review" --file "src/**"
+oracle --wait --model gpt-6.2-astra -p "Long architecture review" --file "src/**"
 ```
 
 For API runs, `--wait` executes the request in the foreground. Local Pro browser runs use a detached worker even with `--wait`, while the original CLI stays attached to the session log. This lets the browser worker capture and save the answer if the foreground CLI exits unexpectedly. Pressing Ctrl-C still cancels the worker and exits with code 130.
@@ -120,11 +120,11 @@ Browser followup reopens the exact saved conversation and inherits its browser c
 Force a Responses API run into background mode (create + retrieve) regardless of model defaults:
 
 ```bash
-oracle --background --model gpt-5.5-pro -p "..." --file "src/**"
-oracle --no-background --model gpt-5.5 -p "..." --file "src/**"
+oracle --background --model gpt-6.2-astra -p "..." --file "src/**"
+oracle --no-background --model gpt-6.2-astra -p "..." --file "src/**"
 ```
 
-GPT-5.x Pro defaults to background; non-Pro models block by default. Override per-run when needed.
+Background support follows the selected model's provider metadata. Use `--background` or `--no-background` to override when the provider supports both modes.
 
 ## Pruning
 

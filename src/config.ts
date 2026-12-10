@@ -121,7 +121,7 @@ export interface UserConfig {
    * model traffic.
    */
   modelOverrides?: ModelOverridesConfig;
-  /** Owner-local named browser profiles and capability policy. Never loaded from project config. */
+  /** User-local named browser profiles and capability policy. Never loaded from project config. */
   accountPool?: AccountPoolConfig;
 }
 

@@ -20,7 +20,7 @@ async function captureSearchRequest(model: ModelName, search?: boolean) {
 }
 
 describe("runOracle search capability", () => {
-  test.each(["claude-4.6-sonnet", "claude-4.1-opus"] as const)(
+  test.each(["claude-sonnet-5-5", "claude-opus-5-5"] as const)(
     "%s omits unsupported web search by default and warns",
     async (model) => {
       const { request, logs } = await captureSearchRequest(model);
@@ -42,8 +42,8 @@ describe("runOracle search capability", () => {
   });
 
   test.each([
-    ["gpt-5.6-sol", "web_search_preview"],
-    ["gemini-3.5-flash", "web_search_preview"],
+    ["gpt-6.2-astra", "web_search"],
+    ["gemini-4-carbon", "web_search_preview"],
     ["grok-4.1", "web_search"],
   ] as const)("%s keeps supported search type %s", async (model, type) => {
     const { request, logs } = await captureSearchRequest(model);

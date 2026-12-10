@@ -28,7 +28,7 @@ Recommended defaults:
 - GPT-6 browser: `--model gpt-6 --browser-thinking-time extra-high`
 - GPT-6 browser Pro: `--model gpt-6-pro` (fails closed if Pro cannot be verified)
 - GPT-6 API, only if separately authorized and cost-approved:
-  `--model gpt-6-astra --reasoning-mode pro`
+  `--model gpt-6.2-astra --reasoning-mode pro`
 - Legacy fallback: use GPT-5.6 or GPT-5.5 **only if explicitly requested or
   approved**. Never silently downgrade a GPT-6 request.
 - Attachments: directories/globs plus excludes; never attach secrets by default
@@ -43,7 +43,7 @@ Supported explicit targets:
 
 - Browser `gpt-6`, `gpt-6-astra`, or `latest`: select the GPT-6 entry.
 - Browser `gpt-6-pro`: select GPT-6 with Pro effort.
-- API `gpt-6-astra`: select the GPT-6 API model; request Pro reasoning
+- API `gpt-6.2-astra`: select the current GPT-6.2 API model; request Pro reasoning
   explicitly when approved. `gpt-6-pro` is not an API model slug.
 - GPT-5.6 aliases remain compatible for **explicit legacy requests**, not as
   the default recommendation.
@@ -66,18 +66,20 @@ oracle --engine browser --browser-manual-login --model gpt-6-pro \
 GPT-6 and Pro are independently verified in the browser. An observed picker
 selection does not prove backend execution identity; retain run receipts.
 
-## Compatibility with npm 0.15.2
+## Local fork CLI v0.26.1
 
-The historical npm 0.15.2 release does not support the current model picker;
-do not use it to satisfy a GPT-6 request. Its explicit legacy fallback was:
+Use the `oracle` executable installed from this checkout. The fork-only browser
+providers and account-pool routing are not in the upstream npm package. Verify
+the installed version and model picker before a live request:
 
 ```bash
-npx -y @steipete/oracle@0.15.2 --engine browser --model gpt-5.5-pro \
-  -p "<task>" --file "src/**"
+oracle --version
+oracle --help --verbose
+oracle --dry-run summary -p "<task>" --file "src/**"
 ```
 
-Verify that the installed CLI supports GPT-6 in `--help --verbose` and dry
-run before executing. Do not treat a successful historical fallback as GPT-6.
+The API default is GPT-6.2 Astra (`gpt-6.2-astra`); the browser Pro target is
+`gpt-6-pro`. Never treat an older GPT-5.x fallback as GPT-6.
 
 ## Image-generation requests
 
@@ -90,6 +92,10 @@ unavailable. Under the owner's B-9 decision, use
 the browser route and an already-authorized subscription. Do not route image
 generation through a metered API or silently select a paid API engine.
 
+Upstream 0.26.0 already implements `--generate-image` and `--edit-image` for
+ChatGPT and Gemini. The fork-specific media addition is Veo `--generate-video`,
+which uses an account with the `video` capability when `accountPool` is set.
+
 - **ChatGPT generation:** use `--engine browser --generate-image <output>`
   with the authorized ChatGPT model/profile. ChatGPT browser runs save image
   download artifacts when present. For an edit, attach the exact source with
@@ -100,7 +106,8 @@ generation through a metered API or silently select a paid API engine.
   `--edit-image <source> --output <output>`.
 - **Saved file:** Gemini serves JPEG even for a `.png` request. Since 0.24.1
   Oracle renames the file to its real format (`a.png` becomes `a.jpg`) and
-  prints the final path after "Saved to:"; use that path. Observed 6 Dec 2026:
+  prints the final path after "Saved to:"; use that path. This remains in
+  version 0.26.1. Observed 6 Dec 2026:
   Gemini 16:9 gives 1376x768 in about 30 s, ChatGPT (GPT-6) gives 1672x941 PNG
   in about 2 min.
 - **Gemini aspect ratios:** `--aspect` supports `1:1`, `3:4`, `4:3` and
@@ -110,7 +117,7 @@ generation through a metered API or silently select a paid API engine.
   attachment/output contract fits the request. Do not create a second browser
   automation script for the same ChatGPT or Gemini route.
 - **Remote mode (`--remote-host minipc:9473`, from the Studio or a laptop):**
-  - ChatGPT images work since 0.23; proved on 6 Dec 2026 with 0.24.1 on both
+  - ChatGPT images work since 0.23; proved on 6 Dec 2026 with 0.26.1 on both
     ends. The client checks the host's health first and refuses to send if the
     host does not advertise `generatedImages:true`; then Oracle on the
     MiniPC drives the shared Chrome (`17629`), captures the image and the client
@@ -142,12 +149,13 @@ generation through a metered API or silently select a paid API engine.
   with guessed endpoints or a session token taken from the page. Router first:
   for images open the `media` router and `image-production` before this skill.
 - **Image-only ChatGPT replies:** Oracle 0.23.0+ recognizes assistant image
-  turns that expose only `data-conversation-role`; keep the CLI at 0.23.0 or
-  newer so `--generate-image` can save these replies.
+  turns that expose only `data-conversation-role`; the current 0.26.1 build
+  retains this behavior so `--generate-image` can save these replies.
 - **Video:** `--generate-video out.mp4` generates a Veo clip through Gemini
   web (Gemini browser mode, local run only, not `--remote-host`): about 10 s,
   1280x720, with audio, in 1–3 minutes. Add `--file first-frame.png` for
   image-to-video. Each run spends one video of the account's daily allowance;
+  when `accountPool` is configured, the run requires the `video` capability;
   when it is used up Oracle fails with Gemini's "limit resets" reply instead of
   saving a file. Check the mp4 with `ffprobe` (duration, resolution, audio).
   `--youtube` only analyzes an existing YouTube video.
@@ -168,24 +176,24 @@ queued browser run is not an image artifact.
 ## Commands
 
 - Show help:
-  - `npx -y @steipete/oracle --help --verbose`
+  - `oracle --help --verbose`
 
 - Preview without calling a model:
-  - `npx -y @steipete/oracle --dry-run summary -p "<task>" --file "src/**" --file "!**/*.test.*"`
-  - `npx -y @steipete/oracle --dry-run full -p "<task>" --file "src/**"`
+  - `oracle --dry-run summary -p "<task>" --file "src/**" --file "!**/*.test.*"`
+  - `oracle --dry-run full -p "<task>" --file "src/**"`
 
 - Inspect token usage:
-  - `npx -y @steipete/oracle --dry-run summary --files-report -p "<task>" --file "src/**"`
+  - `oracle --dry-run summary --files-report -p "<task>" --file "src/**"`
 
 - Browser run:
   - `oracle --engine browser --browser-manual-login --model gpt-6 --browser-thinking-time extra-high -p "<task>" --file "src/**"`
 
 - Manual paste fallback:
-  - `npx -y @steipete/oracle --render-markdown --copy-markdown -p "<task>" --file "src/**"`
+  - `oracle --render-markdown --copy-markdown -p "<task>" --file "src/**"`
   - `--render` is an alias for `--render-markdown`.
 
 - Performance trace:
-  - `npx -y @steipete/oracle --perf-trace --perf-trace-path /tmp/oracle-perf.json --dry-run summary -p "<task>" --file "src/**"`
+  - `oracle --perf-trace --perf-trace-path /tmp/oracle-perf.json --dry-run summary -p "<task>" --file "src/**"`
 
 ## Attaching files
 
@@ -210,10 +218,14 @@ are essential to the question.
 ## Engines and browser controls
 
 - Auto-selection uses API when `OPENAI_API_KEY` is set and browser otherwise.
-- Browser supports GPT models through ChatGPT and Gemini models through Gemini
-  web. API-only models include `gpt-5.1-codex`.
-- Current model families include GPT-6, legacy GPT-5.x, Gemini 3.x, and Claude
-  4.x; availability depends on engine and provider.
+- Browser routes GPT to ChatGPT, Gemini to Gemini web, Claude 5.5 to `claude.ai`,
+  and Grok 4.1 to `grok.com`. Claude model selection is verified in its picker;
+  Grok's Veloce selection is best-effort and recorded as unverified.
+- Current model families include GPT-6.2, legacy GPT-5.x, Gemini 4 / 3.1,
+  Claude 5.5, and Grok 4.1; availability depends on engine and provider.
+- Claude and Grok browser adapters require signed-in Chrome profiles and accept
+  prompt text only; use API mode for direct file uploads. `--models` fan-out
+  uses API mode.
 - API runs require explicit user consent because they may incur usage costs.
 - Browser attachments use `--browser-attachments auto|never|always`.
 - Browser uploads keep one text/source file native and bundle multiple
@@ -228,8 +240,16 @@ are essential to the question.
   or switch macOS Spaces; if it cannot be enabled, Oracle tries to bring
   Chrome forward before clicking. A reattach that falls back to relaunching
   Chrome can still activate it.
-- Use `--browser-model-strategy select|current|ignore` to control picker
+- Use `--browser-model-strategy select|strict|current|ignore` to control picker
   behavior.
+- Configure isolated browser accounts in `~/.oracle/config.json` under
+  `accountPool`. Select an account with `--account <id>` or its friendly name
+  with `--profile <name>`; the flags are mutually exclusive. Each account needs
+  a unique `profileDir` and declares `providers` plus `capabilities`.
+- Account capabilities are `text`, `image`, and `video`. Oracle chooses text for
+  ordinary prompts, image for `--generate-image` / `--edit-image`, and video for
+  `--generate-video`. Project configs cannot define `accountPool`; receipts and
+  selection errors omit account IDs and profile paths.
 - Use `--browser-follow-up "<prompt>"` for another turn in the same browser
   conversation, or `--followup <sessionId|responseId>` for a stored run.
 - Use `--browser-research deep` only when Deep Research is explicitly wanted.
@@ -239,9 +259,9 @@ are essential to the question.
 Before an API run, check provider readiness without printing secrets:
 
 ```bash
-oracle doctor --providers --models gpt-5.4,claude-4.6-sonnet,gemini-3-pro
-oracle --preflight --models gpt-5.4,gemini-3-pro
-oracle --route --model gpt-5.4
+oracle doctor --providers --models gpt-6.2-astra,claude-opus-5-5,gemini-4-carbon,grok-4.1
+oracle --preflight --models gpt-6.2-astra,gemini-4-carbon
+oracle --route --model gpt-6.2-astra
 ```
 
 Use `--provider openai` or `--no-azure` when first-party OpenAI routing is

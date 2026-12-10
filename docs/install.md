@@ -19,6 +19,8 @@ npm install -g @steipete/oracle
 pnpm add -g @steipete/oracle
 ```
 
+These commands install upstream Oracle. This fork is not published to npm and adds Claude/Grok browser adapters, account-pool routing, and Gemini Veo video generation; to use those features, build this checkout with `pnpm install`, `pnpm build`, and `npm install -g .`.
+
 Requires Node **24 or newer**. After install:
 
 ```bash
@@ -33,21 +35,24 @@ npx -y @steipete/oracle --help
 pnpx @steipete/oracle --help
 ```
 
+For this fork's locally installed CLI, use `oracle --help --verbose` instead.
+
 `npx` is fine for CI, ad-hoc scripts, or when you don't want a global binary on the box. Cache the package in CI by pinning the version (`@steipete/oracle@0.12.1`) so you don't re-download on every job.
 
 ## API keys (optional)
 
 API mode is opt-in and reads keys from the environment. Set whichever providers you'll use:
 
-| Provider     | Env var                                                           | Models                                                  |
-| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------- |
-| OpenAI       | `OPENAI_API_KEY`                                                  | GPT-5.x, GPT-5.x Pro, GPT-5.1 Codex                     |
-| Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `..._DEPLOYMENT` | Same models, hosted on Azure                            |
-| Google       | `GEMINI_API_KEY`                                                  | Gemini 3.1 Pro, Gemini 3.5 Flash, Gemini 3.1 Flash-Lite |
-| Anthropic    | `ANTHROPIC_API_KEY`                                               | Claude Sonnet 4.6, Claude Opus 4.1                      |
-| OpenRouter   | `OPENROUTER_API_KEY`                                              | Any OpenRouter id (e.g. `minimax/minimax-m2`)           |
+| Provider     | Env var                                                           | Models                                               |
+| ------------ | ----------------------------------------------------------------- | ---------------------------------------------------- |
+| OpenAI       | `OPENAI_API_KEY`                                                  | GPT-6.2 Astra, GPT-6.1, GPT-6, legacy GPT-5.x, Codex |
+| Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `..._DEPLOYMENT` | Supported OpenAI models hosted on Azure              |
+| Google       | `GEMINI_API_KEY`                                                  | Gemini 4 Carbon, Gemini 3.1 Pro, Gemini 3.5 Flash    |
+| Anthropic    | `ANTHROPIC_API_KEY`                                               | Claude Opus, Sonnet, Haiku 5.5                       |
+| xAI          | `XAI_API_KEY`                                                     | Grok 4.1                                             |
+| OpenRouter   | `OPENROUTER_API_KEY`                                              | Any OpenRouter id (e.g. `minimax/minimax-m2`)        |
 
-If no key is set, Oracle defaults to **browser mode** and drives ChatGPT directly — see [Browser Mode](browser-mode.md) for the manual-login flow.
+If no API key is set, Oracle defaults to **browser mode** and routes the model to the matching signed-in ChatGPT, Gemini, Claude, or Grok website. See [Browser Mode](browser-mode.md) for the manual-login and account-pool flows.
 
 ## Where Oracle stores state
 

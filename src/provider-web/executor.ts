@@ -4,6 +4,7 @@ import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { readDevToolsPort } from "../browser/profileState.js";
 import type { BrowserRunOptions, BrowserRunResult } from "../browser/types.js";
 import { estimateTokenCount } from "../browser/utils.js";
+import { BrowserRunCancelledError } from "../oracle/errors.js";
 
 type Provider = "claude" | "grok";
 
@@ -21,16 +22,39 @@ export function resolveProviderWebTarget(model: string): {
 } {
   const normalized = model.trim().toLowerCase();
   if (normalized.startsWith("claude")) {
+    const label = normalized.endsWith("fable-5-2")
+      ? "Fable 5.2"
+      : normalized.endsWith("opus-5-5")
+        ? "Opus 5.5"
+        : normalized.endsWith("sonnet-5-5")
+          ? "Sonnet 5.5"
+          : normalized.endsWith("haiku-5-5")
+            ? "Haiku 5.5"
+            : undefined;
+    if (!label) throw new Error(`Unsupported Claude web model: ${model}`);
     return {
       provider: "claude",
       url: CLAUDE_URL,
-      label: normalized.includes("haiku") ? "Haiku 4.5" : "Sonnet 5",
+      label,
     };
   }
   if (normalized.startsWith("grok")) {
     return { provider: "grok", url: GROK_URL, label: "Veloce" };
   }
   throw new Error(`Unsupported provider web model: ${model}`);
+}
+
+export function assertProviderWebInputSupport(
+  options: Pick<BrowserRunOptions, "attachments" | "fallbackSubmission">,
+): void {
+  if (
+    (options.attachments?.length ?? 0) > 0 ||
+    (options.fallbackSubmission?.attachments.length ?? 0) > 0
+  ) {
+    throw new Error(
+      "Claude and Grok browser adapters do not upload file attachments; use inline text or --engine api.",
+    );
+  }
 }
 
 async function resolveBrowserUrl(config: BrowserRunOptions["config"]): Promise<string> {
@@ -104,7 +128,10 @@ async function selectClaudeModel(page: Page, label: string): Promise<string> {
   await new Promise((resolve) => setTimeout(resolve, 300));
   const selected = await page.evaluate((expected) => {
     const option = Array.from(document.querySelectorAll('[role="menuitemradio"]')).find(
-      (candidate) => candidate.textContent?.trim().startsWith(expected),
+      (candidate) =>
+        (candidate.textContent?.trim().replace(/^claude\s+/i, "") ?? "")
+          .toLowerCase()
+          .startsWith(expected.toLowerCase()),
     );
     if (!(option instanceof HTMLElement)) return false;
     option.click();
@@ -118,10 +145,11 @@ async function selectClaudeModel(page: Page, label: string): Promise<string> {
         .map((candidate) => candidate.getAttribute("aria-label") ?? "")
         .find((value) => /^(model|modello):/i.test(value)) ?? "",
   );
-  if (!active.includes(label)) {
+  const activeLabel = active.replace(/^(model|modello):\s*/i, "").replace(/^claude\s+/i, "");
+  if (!activeLabel.toLowerCase().includes(label.toLowerCase())) {
     throw new Error(`Claude model selection did not stick (expected ${label}, got ${active}).`);
   }
-  return active.replace(/^(model|modello):\s*/i, "");
+  return activeLabel;
 }
 
 async function waitForComposer(page: Page, selector: string, timeout = 30_000): Promise<void> {
@@ -232,29 +260,52 @@ export function createProviderWebExecutor(): (
   runOptions: BrowserRunOptions,
 ) => Promise<BrowserRunResult> {
   return async (runOptions) => {
+    assertProviderWebInputSupport(runOptions);
+    if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
     const startedAt = Date.now();
     const target = resolveProviderWebTarget(runOptions.config?.desiredModel ?? "");
     const browserUrl = await resolveBrowserUrl(runOptions.config);
     let browser: Browser | undefined;
     let page: Page | undefined;
+    const abortPage = () => {
+      void page?.close().catch(() => undefined);
+    };
+    runOptions.signal?.addEventListener("abort", abortPage, { once: true });
     try {
       browser = await puppeteer.connect({ browserURL: browserUrl });
+      if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
       page = await browser.newPage();
+      if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
       await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
       let selectedLabel = target.label;
+      let selectionStatus: "switched" | "switched-best-effort" = "switched";
+      let selectionVerified = true;
       let answerText: string;
       if (target.provider === "claude") {
         selectedLabel = await selectClaudeModel(page, target.label);
         answerText = await submitClaude(page, runOptions.prompt);
       } else {
         await closeGrokOverlays(page);
-        const fastVisible = await clickButtonByText(page, target.label);
-        if (fastVisible) await page.keyboard.press("Escape");
+        const fastVisible =
+          (await clickButtonByText(page, "Veloce")) || (await clickButtonByText(page, "Fast"));
+        if (!fastVisible) {
+          throw new Error(
+            "Grok web mode selector is unavailable; refusing to submit an unverified model request.",
+          );
+        }
+        selectedLabel = "Veloce/Fast";
+        await page.keyboard.press("Escape");
+        // The current Grok UI exposes the Veloce mode but not a stable selected
+        // model identity. Record the choice as best-effort, never verified.
+        selectionStatus = "switched-best-effort";
+        selectionVerified = false;
         answerText = await submitGrok(page, runOptions.prompt);
       }
       const tookMs = Date.now() - startedAt;
+      const selectionLabel = selectionVerified ? selectedLabel : `${selectedLabel} (unverified)`;
       runOptions.log?.(
-        `[${target.provider}-web] Completed with ${selectedLabel} in ${tookMs}ms; account identity redacted.`,
+        `[${target.provider}-web] Completed with ${selectionLabel} in ${tookMs}ms; account identity redacted.`,
       );
       return {
         answerText,
@@ -268,16 +319,20 @@ export function createProviderWebExecutor(): (
         tabUrl: page.url(),
         promptSubmitted: true,
         modelSelection: {
-          requestedModel: target.label,
+          requestedModel: runOptions.model ?? runOptions.config?.desiredModel ?? target.label,
           resolvedLabel: selectedLabel,
           strategy: "select",
-          status: "switched",
-          verified: true,
-          source: "config",
+          status: selectionStatus,
+          verified: selectionVerified,
+          source: "provider-web",
           capturedAt: new Date().toISOString(),
         },
       };
+    } catch (error) {
+      if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
+      throw error;
     } finally {
+      runOptions.signal?.removeEventListener("abort", abortPage);
       if (page && !runOptions.config?.keepBrowser) await page.close().catch(() => undefined);
       await browser?.disconnect().catch(() => undefined);
     }

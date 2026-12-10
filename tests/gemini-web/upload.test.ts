@@ -67,7 +67,7 @@ describe("gemini-web uploads", () => {
       const result = await runGeminiWebOnce({
         prompt: "Describe the attachments.",
         files: [imagePath, textPath],
-        model: "gemini-3.5-flash-lite",
+        model: "gemini-3.5-flash",
         cookieMap: { sid: "cookie" },
       });
 
@@ -89,14 +89,14 @@ describe("gemini-web uploads", () => {
         null,
         0,
       ]);
-      expect(requestPayload?.[79]).toBe(6);
+      expect(requestPayload?.[79]).toBe(1);
       expect(requestPayload?.[80]).toBe(1);
       expect(JSON.parse(modelHeader ?? "null")).toEqual([
         1,
         null,
         null,
         null,
-        "cf41b0e0dd7d53e5",
+        "56fdd199312815e2",
         null,
         null,
         1,
@@ -106,7 +106,7 @@ describe("gemini-web uploads", () => {
         2,
         null,
         null,
-        6,
+        1,
         1,
         expect.stringMatching(/^[0-9A-F-]{36}$/),
       ]);

@@ -10,14 +10,15 @@ import {
 } from "../../src/cli/browserConfig.js";
 
 describe("buildBrowserConfig", () => {
-  test.each([
-    ["claude-sonnet-5", "claude-sonnet-5"],
-    ["claude-haiku-4.5", "claude-haiku-4.5"],
-    ["grok-4.1", "grok-4.1"],
-  ])("preserves provider web target %s", async (model, expected) => {
-    const config = await buildBrowserConfig({ model });
-    expect(config.desiredModel).toBe(expected);
-  });
+  test.each(["claude-sonnet-5-5", "claude-opus-5-5", "grok-4.1"] as const)(
+    "preserves provider web target %s",
+    async (model) => {
+      const config = await buildBrowserConfig({ model });
+      expect(config.desiredModel).toBe(model);
+      expect(resolveBrowserModelLabel(undefined, model)).toBe(model);
+    },
+  );
+
   test("uses defaults when optional flags omitted", async () => {
     const config = await buildBrowserConfig({ model: "gpt-5.5-pro" });
     expect(config).toMatchObject({
@@ -90,7 +91,7 @@ describe("buildBrowserConfig", () => {
     "maps GPT-6 alias %s to the GPT-6 picker target without a Pro default",
     async (model) => {
       const config = await buildBrowserConfig({ model });
-      expect(config.desiredModel).toBe("GPT-6");
+      expect(config.desiredModel).toBe(model === "latest" ? "GPT-6.2 Astra" : "GPT-6");
       expect(config.thinkingTime).toBeUndefined();
     },
   );
@@ -108,14 +109,6 @@ describe("buildBrowserConfig", () => {
     });
   });
 
-  test("maps GPT-5.6 Sol with explicit Instant effort", async () => {
-    const config = await buildBrowserConfig({
-      model: "gpt-5.6-sol",
-      browserThinkingTime: "light",
-    });
-    expect(config.desiredModel).toBe("GPT-5.6 Sol");
-    expect(config.thinkingTime).toBe("light");
-  });
   test("resolves a saved Latest browser label to GPT-6 without losing Pro effort", async () => {
     await expect(
       buildBrowserConfig({ model: "gpt-6-pro", browserModelLabel: "Latest" }),
@@ -187,6 +180,19 @@ describe("buildBrowserConfig", () => {
     });
     expect(config.modelStrategy).toBe("current");
     expect(config.thinkingTime).toBeUndefined();
+  });
+
+  test("strict selection keeps Pro defaults and rejects retired model targets", async () => {
+    await expect(
+      buildBrowserConfig({ model: "gpt-6-pro", browserModelStrategy: "strict" }),
+    ).resolves.toMatchObject({
+      modelStrategy: "strict",
+      desiredModel: "GPT-6",
+      thinkingTime: "pro",
+    });
+    await expect(
+      buildBrowserConfig({ model: "gpt-5.2", browserModelStrategy: "strict" }),
+    ).rejects.toThrow(/retired/);
   });
 
   test("maps --copy-profile to copyProfileSource", async () => {
@@ -423,8 +429,8 @@ describe("buildBrowserConfig", () => {
   });
 
   test.each([
-    ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"],
-    ["gemini-3.6-flash", "Gemini 3.6 Flash"],
+    ["gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"],
+    ["gemini-3.5-flash", "Gemini 3.5 Flash"],
     ["gemini-3.1-pro", "Gemini 3.1 Pro"],
   ])("maps current Gemini model %s to %s", async (model, expected) => {
     const config = await buildBrowserConfig({ model });
@@ -623,9 +629,14 @@ describe("buildBrowserConfig", () => {
 });
 
 describe("resolveBrowserModelLabel", () => {
+  test("resolves latest to the current model's exact public label", () => {
+    expect(resolveBrowserModelLabel("latest", "gpt-6.2-astra")).toBe("GPT-6.2 Astra");
+    expect(resolveBrowserModelLabel(" Latest ", "gpt-6.2-astra")).toBe("GPT-6.2 Astra");
+  });
+
   test("returns canonical ChatGPT label when CLI value matches API model", () => {
     expect(resolveBrowserModelLabel("gpt-5.5-pro", "gpt-5.5-pro")).toBe("GPT-5.5");
-    expect(resolveBrowserModelLabel("gpt-5.6-sol", "gpt-5.6-sol")).toBe("GPT-5.6 Sol");
+    expect(resolveBrowserModelLabel("gpt-5.5-instant", "gpt-5.5-instant")).toBe("GPT-5.5 Instant");
     expect(resolveBrowserModelLabel("gpt-5.5", "gpt-5.5")).toBe("Thinking 5.5");
     expect(resolveBrowserModelLabel("gpt-5.4-pro", "gpt-5.4-pro")).toBe("GPT-5.6 Sol");
     expect(resolveBrowserModelLabel("gpt-5.4", "gpt-5.4")).toBe("Thinking 5.4");
@@ -691,7 +702,7 @@ describe("GPT-6 aliases", () => {
   test("normalizes the aliases for the browser and keeps gpt-6-pro as the browser-only alias", () => {
     expect(normalizeChatGptModelForBrowser("gpt-6")).toBe("gpt-6-astra");
     expect(normalizeChatGptModelForBrowser("gpt-6-astra")).toBe("gpt-6-astra");
-    expect(normalizeChatGptModelForBrowser("latest" as never)).toBe("gpt-6-astra");
+    expect(normalizeChatGptModelForBrowser("latest" as never)).toBe("gpt-6.2-astra");
     expect(normalizeChatGptModelForBrowser("gpt-6-pro" as never)).toBe("gpt-6-pro");
     expect(mapModelToBrowserLabel("gpt-6-astra")).toBe("GPT-6");
     expect(mapModelToBrowserLabel("gpt-6-pro" as never)).toBe("GPT-6");

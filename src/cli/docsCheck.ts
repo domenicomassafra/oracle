@@ -167,9 +167,7 @@ function extractOracleCommandPath(line: string): string | undefined {
   const tokens = trimmed.split(/\s+/);
   let oracleIndex = tokens[0] === "oracle" ? 0 : -1;
   if (oracleIndex === -1) {
-    oracleIndex = tokens.findIndex(
-      (token) => token === "@domenicomassafra/oracle" || token === "@steipete/oracle",
-    );
+    oracleIndex = tokens.findIndex((token) => token === "@steipete/oracle");
   }
   if (oracleIndex === -1) {
     return undefined;

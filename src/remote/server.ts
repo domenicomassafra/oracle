@@ -35,6 +35,7 @@ import { getCookies, type Cookie } from "@steipete/sweet-cookie";
 import { CHATGPT_URL } from "../browser/constants.js";
 import { getCliVersion } from "../version.js";
 import { getOracleHomeDir } from "../oracleHome.js";
+import { DEFAULT_MODEL } from "../oracle/config.js";
 import { resolveBrowserProvider, resolveRemoteBrowserModel } from "../browser/provider.js";
 import { providerReceiptForAccount, resolveBrowserAccountByProfileKey } from "../accounts.js";
 import {
@@ -509,7 +510,7 @@ export async function createRemoteServer(
       if (manualLoginDefault) {
         const capability = payload.options.imageOutputRequested === true ? "image" : "text";
         const account = await resolveRemoteManualLoginAccount({
-          model: model ?? "gpt-5.6-sol",
+          model: model ?? DEFAULT_MODEL,
           profileKey: payload.browserConfig.accountProfileKey,
           capability,
         });
@@ -518,7 +519,7 @@ export async function createRemoteServer(
           account?.profileDir ?? options.manualLoginProfileDir;
         payload.browserConfig.manualLoginChromeProfile = account?.chromeProfile ?? undefined;
         payload.browserConfig.providerReceipt = providerReceiptForAccount({
-          model: model ?? "gpt-5.6-sol",
+          model: model ?? DEFAULT_MODEL,
           account,
           capability,
         });

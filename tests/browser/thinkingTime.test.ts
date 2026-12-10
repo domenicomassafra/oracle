@@ -105,6 +105,7 @@ describe("browser thinking-time selection expression", () => {
       ],
       "extra-high": ["extra high", "sehr hoch", "非常に高い", "极高", "매우 높음"],
       heavy: ["heavy", "schwer", "重度", "加重"],
+      max: ["max"],
     };
     for (const [level, words] of Object.entries(levelWords)) {
       const expression = buildThinkingTimeExpressionForTest(level as ThinkingTimeLevel);
@@ -4067,7 +4068,7 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
       };
       await expect(
         ensureThinkingTime(runtime as never, "pro", (() => {}) as never, "gpt-5.6-sol"),
-      ).rejects.toThrow(/refusing to submit without confirmed Pro\.$/);
+      ).rejects.toThrow(/refusing to submit without confirmed Pro\./);
     }
   });
 
@@ -4398,7 +4399,7 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
       name: "ThinkingTierUnavailableError",
       category: "browser-automation",
       message:
-        "Thinking time: Pro is unavailable on this account (Limit reached. Try again after Aug 16, 2026.); refusing to submit without confirmed Pro.",
+        "Thinking time: Pro is unavailable on this account (Limit reached. Try again after Aug 16, 2026.); refusing to submit without confirmed Pro. Choose an available --model or --browser-thinking-time, or use --browser-model-strategy current to keep the browser selection.",
       requestedLevel: "pro",
       requestedLabel: "Pro",
       optionLabel: "Pro",
@@ -4573,4 +4574,13 @@ describe("thinking-effort selection evidence", () => {
       strictFailClosed: false,
     });
   });
+});
+
+it("requires confirmed evidence for the public Max tier", async () => {
+  const Runtime = {
+    evaluate: async () => ({ result: { value: { status: "option-not-found" } } }),
+  } as never;
+  await expect(ensureThinkingTime(Runtime, "max", () => {}, "GPT-6.2 Astra")).rejects.toThrow(
+    "refusing to submit without confirmed Max",
+  );
 });

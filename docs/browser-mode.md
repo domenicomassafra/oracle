@@ -1,14 +1,31 @@
 # Browser Mode
 
-Oracle’s `--engine browser` supports three different execution paths:
+When neither the command nor saved configuration specifies a model, browser mode requests **GPT-6 Pro** (`gpt-6-pro`): the GPT-6 model with verified Pro effort. The API default is unchanged. Explicit models, saved model/effort preferences, and `current`/`ignore` strategies take precedence. If Pro is unavailable, Oracle refuses to submit; choose an available `--model` or `--browser-thinking-time`, or use `--browser-model-strategy current` to retain the browser selection. Current named Work models are matched by full family and version using synthetic picker fixtures. If the active Chat surface does not expose the requested model, use Work or API mode; Oracle does not substitute another family. See the [current catalog](models.md). `--browser-thinking-time max` requests the public Max tier and requires confirmed effort evidence.
+
+Oracle’s `--engine browser` routes to four provider web surfaces; ChatGPT also has two Chrome launch modes:
 
 - **ChatGPT launcher mode** (GPT-\* models): Oracle launches Chrome itself and drives the ChatGPT web UI over CDP.
 - **ChatGPT attach-running mode** (GPT-\* models): Oracle attaches to your already-running local Chrome session through Chrome’s local remote-debugging toggle, opens a dedicated tab, and leaves the browser process/profile alone.
 - **Gemini web mode** (Gemini models): talks directly to `gemini.google.com` using your signed-in Chrome cookies (no ChatGPT automation).
+- **Claude web mode** (`claude-*-5-*` models): uses the signed-in `claude.ai` session and verifies the selected Claude model in its picker.
+- **Grok web mode** (`grok-4.1`): uses the signed-in `grok.com` session. Its current Veloce selector is best-effort; the run records model selection as unverified.
 
 If you’re running Gemini, also see `docs/gemini.md`.
 
-`oracle --engine browser` routes the assembled prompt bundle through the ChatGPT web UI instead of the Responses API. (Legacy `--browser` still maps to `--engine browser`, but it will be removed.) If you omit `--engine`, Oracle first honors `ORACLE_ENGINE`, then any `engine` value in the effective config, including project `.oracle/config.json` files layered over `~/.oracle/config.json`. It auto-picks API when `OPENAI_API_KEY` is available and falls back to browser otherwise. The CLI writes the same session metadata/logs as API runs. Use `--browser-manual-login` for the recommended persistent automation profile, or supply inline cookies. A plain launcher run still uses a temporary Chrome profile, but it no longer copies cookies from your live Chrome profile unless you explicitly opt in.
+`oracle --engine browser` routes the assembled prompt to the web surface selected by the model provider instead of the provider API. (Legacy `--browser` still maps to `--engine browser`, but it will be removed.) If you omit `--engine`, Oracle first honors `ORACLE_ENGINE`, then any `engine` value in the effective config, including project `.oracle/config.json` files layered over `~/.oracle/config.json`. It auto-picks API when `OPENAI_API_KEY` is available and falls back to browser otherwise. The CLI writes the same session metadata/logs as API runs. Use `--browser-manual-login` for the recommended persistent automation profile, or supply inline cookies. A plain launcher run still uses a temporary Chrome profile, but it no longer copies cookies from your live Chrome profile unless you explicitly opt in.
+
+## Provider routing and account selection
+
+| Model family | Browser destination    | Selection evidence                                                         |
+| ------------ | ---------------------- | -------------------------------------------------------------------------- |
+| GPT          | ChatGPT / ChatGPT Work | Model and effort labels are checked against the visible picker.            |
+| Gemini       | `gemini.google.com`    | Uses the explicit Gemini web model ID and its verified web mapping.        |
+| Claude 5.5   | `claude.ai`            | The adapter selects and verifies the requested Claude model in the picker. |
+| Grok 4.1     | `grok.com`             | Veloce mode is selected best-effort and recorded as unverified.            |
+
+Claude and Grok browser runs require an already signed-in Chrome profile. Their adapters currently accept prompt text and reject direct file attachments; use `--engine api` when a task needs provider file uploads. `--models` multi-model runs use API mode.
+
+For isolated browser accounts, define `accountPool` in `~/.oracle/config.json` and select an entry with `--account <id>` or its display alias with `--profile <name>`. The flags are mutually exclusive. Each account needs its own `profileDir`; Oracle rejects shared Chrome profile directories. Capabilities are `text`, `image`, and `video`: normal prompts use text, image generation/editing uses image, and `--generate-video` uses video. See [configuration](configuration.md#browser-account-pools).
 
 `--preview` now works with `--engine browser`: it renders the composed prompt, lists which files would be uploaded vs inlined, and shows the bundle location when bundling is enabled, without launching Chrome.
 
@@ -44,7 +61,7 @@ oracle --engine browser \
 You can pass the same payload inline (`--browser-inline-cookies '<json or base64>'`) or via env (`ORACLE_BROWSER_COOKIES_JSON`, `ORACLE_BROWSER_COOKIES_FILE`). Cloudflare cookies (`cf_clearance`, `__cf_bm`, etc.) are only needed when you hit a challenge.
 
 When no model is supplied on the command line or in configuration, Oracle keeps
-its existing browser default. If the visible ChatGPT selection is a newer model,
+the GPT-6 Pro browser default. If the visible ChatGPT selection is a newer model,
 Oracle prints a model-selection warning before switching and submitting the
 prompt. Pass `--model` to choose explicitly, or `--browser-model-strategy current`
 to retain ChatGPT's selection. Explicit models, saved model preferences, and
@@ -90,7 +107,7 @@ Notes:
    - Launcher mode starts Chrome via `chrome-launcher` and connects with `chrome-remote-interface`.
    - Attach-running mode refreshes local `DevToolsActivePort` metadata through `/json/version` when available, connects to the browser websocket, opens a dedicated tab, and reuses the same DOM automation/capture flow against that attached browser.
    - Launcher mode can optionally copy cookies from the requested browser profile via Oracle’s built-in cookie reader (Keychain/DPAPI aware), but this requires `--browser-cookie-sync` or `browser.cookieSync=true`.
-   - Navigates to `chatgpt.com`, switches the model to the requested GPT-5.5 / GPT-5.4 / GPT-5.2 variant (including `Advanced` → `Model` in the unified picker), optionally activates Deep Research, pastes the prompt, waits for completion, and copies the markdown via the built-in “copy turn” button.
+   - Navigates to `chatgpt.com`, switches the model to the requested current GPT-6 picker entry (including `Advanced` → `Model` in the unified picker), optionally activates Deep Research, pastes the prompt, waits for completion, and copies the markdown via the built-in “copy turn” button.
    - Each ChatGPT navigation waits for a ready web document. If `Page.navigate` reports an error, or the tab is still on `about:blank`, a Chrome error page, or a loading document after 45 seconds, Oracle logs `[browser] Page did not load (...)` and navigates once more before failing. `net::ERR_ABORTED` is not retried at once, because Chrome also reports it when a newer navigation (an auth hop, for example) replaced the requested one; the tab gets the 45-second readiness window first. A failing load can take up to two 45-second readiness windows plus the time Chrome takes to answer each DevTools command. Readiness means a ready web document in the tab, not proof that this navigation committed, so an already-loaded web page can satisfy it.
    - Immediately probes the cookie-authenticated `/api/auth/session` endpoint in the ChatGPT tab and checks only whether it contains a user; returned tokens are never logged. If that endpoint is unavailable, Oracle falls back to the legacy `/backend-api/me` probe and a visible composer plus profile or chat-history authentication signals. An unrelated login control does not override a confirmed session user together with a visible composer and profile/history controls. Auth pages, resolved sessions without a user, and login controls without both forms of authentication evidence still fail with login guidance. Composer-only shells do not establish authentication. A probe from a tab that is still on a non-web page (`about:blank` or a Chrome error page), first or after a Welcome-back account click, fails at once with `ChatGPT page did not load`, without the manual-login wait, because it says nothing about the sign-in. Failed requests on a rendered web page still take the sign-in path. The latest failed probe prints as `[browser] Login probe failed (...)` without `--verbose`; its URLs keep only scheme, host and path.
    - When `--file` inputs would push the pasted composer content over ~60k characters, we switch to uploads and wait for ChatGPT to re-enable the send button before submitting the combined system+user prompt. A single text/source file is uploaded directly; multiple text/source files are packed into one bundle. Text-only `auto` bundles stay flattened text; ZIP is used when raw files are present or `--browser-bundle-format zip` is set.
@@ -132,11 +149,11 @@ Multiline prompts are pasted into contenteditable composers in small chunks and 
 - When the new assistant turn reports a known English generation failure with a visible Retry control and generation has stopped, Oracle reports `chatgpt-ui-warning` immediately. The standalone terminal “Thinking failed” state, optionally followed by feedback controls, is also rejected without requiring Retry; it is never saved as a successful answer. Ordinary answer prose discussing the phrase remains valid. Unrecognized or localized failure states retain the configured timeout. Oracle never clicks Retry or resubmits. Headful runs retain the browser for manual recovery; copied-profile runs still clean up because they cannot be reattached.
 - Successful reattach or harvest saves the full recovered answer and completed session before retiring an explicitly recorded Oracle-created tab. Existing tabs selected with `--browser-tab`, explicit `--browser-keep-browser` tabs, older sessions without ownership evidence, fallback targets, and tabs still used by another controller remain open. Recovery failures preserve the tab; there is no automatic retention deadline for unharvested runs.
 - If a controller dies while reserving a tab for retirement, the reservation remains in place to prevent another run from racing a pending close. The saved answer remains available; choose a new tab instead of reusing the reserved target.
-- `--browser-model-strategy <select|current|ignore>`: control ChatGPT model selection. `select` (default) switches to the requested model; `current` keeps the active model and logs its label; `ignore` skips the picker entirely. (Ignored for Gemini web runs.)
+- `--browser-model-strategy <select|strict|current|ignore>`: control ChatGPT model selection. `select` (default) switches to the requested model; `strict` also refuses submission when the selected model has no readable label and retains the usual model-mismatch checks; `current` keeps the active model and logs its label; `ignore` skips the picker entirely. For example, `oracle --engine browser --model gpt-6-pro --browser-model-strategy strict -p "Review this change"` requires model evidence before sending. When reopening a saved conversation with `--followup`, strict mode observes its current model without switching it. The same policy is available through `browser.modelStrategy` in configuration and `browserModelStrategy` in MCP. This verifies the visible UI label, not the provider's backend identity. (Ignored for Gemini web runs.)
 - Temporary Chat can reduce account-sidebar clutter for one-shot browser consults, but it is a different ChatGPT workflow: Oracle skips archive attempts there and the local transcript/artifacts are the durable record. Verify live behavior before relying on Project Sources, Deep Research reports, or multi-turn persistence.
-- `--browser-thinking-time <light|standard|extended|extra-high|pro|heavy>`: set the ChatGPT thinking-time intensity (Thinking/Pro models only). On GPT-5.6 Sol, `extra-high` selects Extra High; a `heavy` request accepts an already-selected Pro pill but otherwise selects only a matching Heavy row. The generic current-Pro aliases (`gpt-5-pro`, `gpt-5.1-pro`, `gpt-5.2-pro`, and `gpt-5.4-pro`) follow ChatGPT's current Pro target and select GPT-5.6 Sol with Pro effort automatically. Use the explicit `--model gpt-5.5-pro` to pin the historical GPT-5.5 target, or pass another thinking-time value to override the alias default. The direct slider waits for its keyboard control to mount and become visible before sending a tier-changing keystroke. It supports three-, four-, five-, and six-tier sliders, including four-tier layouts ending in either Extra High or Pro. Six-tier layouts can repeat Medium and High across model families: Oracle follows a recognized requested family or preserves the family already selected, and refuses an ambiguous selection. When the current position cannot distinguish the two four-tier layouts, Oracle probes toward the requested tier and restores the starting tier if it proves unavailable. A non-Pro request aborts if rollback cannot leave Pro, so retries cannot accidentally submit at Pro. Because Pro is expensive and rate-limited, `pro` fails closed: an unconfirmed selection aborts the run rather than quietly submitting at a cheaper tier. Effort rows are matched in English, German (`Sofort`/`Mittel`/`Hoch`/`Sehr hoch`), Japanese, Chinese, and Korean (`즉시`/`중간`/`높음`/`매우 높음`); when the requested tier has no row in the current UI language, Oracle keeps the effort already selected in the tab instead of switching the model. In ChatGPT's unified Intelligence picker Oracle opens `Advanced` → `Model` first, verifies the requested version, then opens `Advanced` → `Effort`; if either opener label is not recognized it declines to guess which control to use. You can also set a default in `~/.oracle/config.json` via `browser.thinkingTime`.
+- `--browser-thinking-time <light|standard|extended|extra-high|pro|heavy|max>`: set the ChatGPT thinking-time intensity (Thinking/Pro models only). On GPT-6.2 Astra, `extra-high` selects Extra High; `heavy`, `pro`, and `max` require a matching visible row or pill. The GPT-6 Pro model alias selects the GPT-6 picker entry with Pro effort. Legacy GPT-5.x Pro aliases are not used as silent fallbacks. The direct slider waits for its keyboard control to mount and become visible before sending a tier-changing keystroke. It supports three-, four-, five-, and six-tier sliders, including four-tier layouts ending in either Extra High or Pro. Six-tier layouts can repeat Medium and High across model families: Oracle follows a recognized requested family or preserves the family already selected, and refuses an ambiguous selection. When the current position cannot distinguish the two four-tier layouts, Oracle probes toward the requested tier and restores the starting tier if it proves unavailable. A non-Pro request aborts if rollback cannot leave Pro, so retries cannot accidentally submit at Pro. Because Pro is expensive and rate-limited, `pro` fails closed: an unconfirmed selection aborts the run rather than quietly submitting at a cheaper tier. Effort rows are matched in English, German (`Sofort`/`Mittel`/`Hoch`/`Sehr hoch`), Japanese, Chinese, and Korean (`즉시`/`중간`/`높음`/`매우 높음`); when the requested tier has no row in the current UI language, Oracle keeps the effort already selected in the tab instead of switching the model. In ChatGPT's unified Intelligence picker Oracle opens `Advanced` → `Model` first, verifies the requested version, then opens `Advanced` → `Effort`; if either opener label is not recognized it declines to guess which control to use. You can also set a default in `~/.oracle/config.json` via `browser.thinkingTime`.
 - When a thinking tier is requested, `browser.thinkingSelection` records the requested level, observed selected label, verification status, strict-failure policy, and capture time. `oracle status <id>` displays this separately from model-selection evidence, and remote runs retain it in the structured result. An unverified result does not claim a selected tier; strict Pro requests still stop before submission when selection cannot be confirmed. This is UI evidence at `capturedAt`, not proof of backend effort or of later UI state.
-- GPT-5.5 Pro Extended is verified from the selected item in ChatGPT's standalone Pro/Thinking effort pill or compatible Intelligence/model-picker menu. A run **fails closed** if Extended cannot be confirmed rather than silently submitting at a weaker effort. Detection failures write a bounded, redacted model-picker diagnostic to the normal session log.
+- GPT-6.2 Astra Extra High and GPT-6 Pro effort are verified from the selected item in ChatGPT's standalone Pro/Thinking effort pill or compatible Intelligence/model-picker menu. A run **fails closed** if the requested tier cannot be confirmed rather than silently submitting at a weaker effort. Detection failures write a bounded, redacted model-picker diagnostic to the normal session log.
 - In the direct-slider picker without an Advanced → Effort submenu, Oracle adjusts the slider with arrow keys and verifies its associated tier announcement and numeric value together. A rightmost thumb without a confirmed `Pro` label never satisfies a Pro request; unknown ranges or inconsistent feedback fail verification.
 - `--browser-research search`: explicitly select Web Search for a normal ChatGPT answer. The pilot supports English and Simplified Chinese ChatGPT with local Chrome, attach-running, or direct remote Chrome; `--remote-host` is not supported yet.
 - `--browser-research deep`: activate ChatGPT Deep Research before submitting the prompt. Use this for broad public-web research and final cited reports, not as a replacement for GPT-5.x Pro Heavy code review or pure reasoning.
@@ -161,8 +178,8 @@ Multiline prompts are pasted into contenteditable composers in small chunks and 
 - `--browser-bundle-files`: force one browser upload bundle, including when `auto` would otherwise paste small files inline. With `auto` or `zip`, it contains all resolved attachments. Explicit `text` can flatten only text/source files, leaving native attachments separate. Without this flag, Oracle already bundles multiple text/source uploads while leaving images, PDFs, archives, and other native attachments separate when the 10-attachment limit permits. Generated `oracle-browser-bundle-*` directories are deleted after the run or dry-run.
 - `--browser-bundle-format <auto|text|zip>`: choose the bundle format. `auto` keeps the established flattened-text bundle for text-only uploads and uses a byte-preserving ZIP when raw/native files are present; `text` always flattens; `zip` always archives. ZIP inputs are capped at 128 MiB because bundle creation is in-memory. Oracle adds a short composer instruction telling ChatGPT to extract ZIP bundles into its sandbox before inspection.
 - sqlite bindings: automatic rebuilds now require `ORACLE_ALLOW_SQLITE_REBUILD=1`. Without it, the CLI logs instructions instead of running `pnpm rebuild` on your behalf.
-- `--model gpt-6-pro` (or `gpt-6`, `gpt-6-astra`, `latest`): GPT-6 Astra. Oracle targets the **GPT-6** model radio and also accepts the legacy **Latest**, Japanese **最新**, and Korean **최신** labels on older layouts. `gpt-6-pro` also selects the Pro power tier by default (composer pill "6 Pro"), and Oracle only reports it as selected when that radio is checked or the pill reads "6 …" (never "5.6 …"). An explicit CLI `--model gpt-6-pro` keeps its Pro effort even when saved browser settings specify another tier; an explicit `--browser-thinking-time` still wins, and config-only model/effort preferences remain unchanged.
-- `--model`: the same GPT-5.6 aliases work in API and browser mode. Use `gpt-5.6` for the current GPT-5.6 default or `gpt-5.6-sol` to pin Sol; browser mode maps either alias to the `GPT-5.6 Sol` picker entry, while API mode sends the corresponding first-party OpenAI model ID. GPT-5.2 base, Instant, and Thinking aliases remain available through the API but browser mode rejects them because ChatGPT retired those picker entries. Legacy Pro aliases (`gpt-5-pro`, etc.) still resolve to the GPT-5.6 Sol target.
+- `--model gpt-6-pro` (or `gpt-6`, `gpt-6-astra`): GPT-6 browser selection. Oracle targets the **GPT-6** model radio and also accepts the legacy **Latest**, Japanese **最新**, and Korean **최신** labels on older layouts. The `latest` alias requests **GPT-6.2 Astra** with exact family/version verification. `gpt-6-pro` also selects the Pro power tier by default (composer pill "6 Pro"), and Oracle only reports it as selected when that radio is checked or the pill reads "6 …". An explicit CLI `--model gpt-6-pro` keeps its Pro effort even when saved browser settings specify another tier; an explicit `--browser-thinking-time` still wins, and config-only model/effort preferences remain unchanged.
+- `--model`: GPT-5.6 IDs remain available for explicit API compatibility, but retired GPT-5.x picker entries are not browser fallbacks. Use `gpt-6.2-astra` for the current API default or `gpt-6-pro` for the browser Pro target.
 - Live Chrome cookie copying is disabled by default. The recommended migration is `--browser-manual-login`, which keeps token rotation inside a dedicated persistent automation profile. To retain the old launcher behavior, pass `--browser-cookie-sync` or set `browser.cookieSync=true` in the user config; Oracle warns about the live-session invalidation risk. When enabled, cookie copy is mandatory—if Oracle cannot copy cookies, the run exits early. Oracle copies a small ChatGPT auth/Cloudflare allowlist to avoid oversized request headers; use `--browser-cookie-names` only when you need to override that set.
   Cookie sync reports accepted/attempted counts, including zero and rejected transfers, and reports reader warnings without requiring debug logging. Normal transfer diagnostics omit cookie values and raw CDP errors. An accepted cookie count confirms transfer to Chrome, not successful site authentication; use a dedicated manual-login profile if copied cookies do not sign you in.
 - Attach-running mode is mutually exclusive with launcher-owned flags such as `--browser-manual-login`, `--browser-chrome-profile`, `--browser-cookie-path`, `--browser-hide-window`, `--browser-keep-browser`, and `--browser-port`. `--remote-chrome` is allowed in attach-running mode, but only as the local host:port hint used for metadata discovery and the endpoint fallback. `--browser-chrome-path` is accepted but ignored.
@@ -226,7 +243,7 @@ Remote-service results carry the optional plan with the completed answer. Plan l
 
 If ChatGPT initially exposes only `Called tool` / `Used tool`, Oracle treats that as an incomplete capture for Deep Research rather than a final answer. Reattach the existing session with `oracle session <id> --render` so Oracle can recover the lazy-loaded report from the existing Chrome tab; do not rerun the research unless the browser session is unrecoverable.
 
-Deep Research is browser-only. It does not use connected apps in v1; give it public-web scope, uploaded files, and any domain/source guidance in the prompt. For deep thinking over code or architecture without web search, prefer a normal browser run with GPT-5.6 Sol and `--browser-thinking-time extra-high`, or a Pro model with `--browser-thinking-time extended`.
+Deep Research is browser-only. It does not use connected apps in v1; give it public-web scope, uploaded files, and any domain/source guidance in the prompt. For deep thinking over code or architecture without web search, prefer a normal browser run with GPT-6.2 Astra and `--browser-thinking-time extra-high`, or GPT-6 Pro with `--browser-thinking-time pro`.
 
 Completed browser sessions also save durable artifacts under `~/.oracle/sessions/<id>/artifacts/`. Deep Research writes the extracted report to `deep-research-report.md`, and every browser run writes `transcript.md` with the prompt, final answer, conversation URL, and saved artifact references. Use `--write-output <path>` when you also need a copy of just the final answer at a specific path.
 
@@ -274,8 +291,8 @@ Use browser follow-ups when a one-shot review would be too easy for the model to
 
 ```bash
 oracle --engine browser \
-  --model gpt-5.5-pro \
-  --browser-thinking-time extended \
+  --model gpt-6-pro \
+  --browser-thinking-time pro \
   -p "Review this migration plan and identify the top risks." \
   --file docs/migration-plan.md \
   --browser-follow-up "Challenge your previous recommendation. What would fail in production?" \
@@ -298,7 +315,7 @@ When ChatGPT returns downloadable generated images in browser mode, Oracle downl
 ```bash
 oracle --engine browser \
   --browser-manual-login \
-  --model "GPT-5.5 Pro" \
+  --model "GPT-6 Pro" \
   --generate-image /tmp/oracle-image.png \
   -p "Create a simple product icon on a transparent background."
 ```
@@ -315,7 +332,7 @@ Use `--browser-manual-login` when cookie decrypt is blocked (e.g., Windows app-b
 oracle --engine browser \
   --browser-manual-login \
   --browser-keep-browser \
-  --model "GPT-5.5 Pro" \
+  --model "GPT-6 Pro" \
   -p "Say hi"
 ```
 
@@ -414,8 +431,8 @@ Prefer to keep Chrome entirely on the remote Mac (no DevTools tunneling, no manu
    Access token: c4e5f9...
    ```
 
-   Use `--host`, `--port`, or `--token` to override the defaults if needed.
-   On first use, sign in to ChatGPT or Gemini in the dedicated automation Chrome window, according to the models you use. The service keeps that profile for later runs.
+   Use `--host`, `--port`, `--token`, or `--token-file` to override the defaults if needed.
+   On first use, sign in to ChatGPT, Gemini, Claude, or Grok in the dedicated automation Chrome window, according to the models you use. The service keeps that profile for later runs.
 
 2. **Run from your laptop**
 
@@ -428,22 +445,24 @@ Prefer to keep Chrome entirely on the remote Mac (no DevTools tunneling, no manu
    ```
 
    - `--remote-host` points the CLI at the VM.
-   - `--model gemini-3.5-flash` (or another supported Gemini browser model) selects the Gemini web executor on the host. Upgrade both endpoints for remote Gemini; see [Gemini](gemini.md) for supported options. GPT models keep the ChatGPT browser path.
-   - `--remote-token` matches the token printed by `oracle serve` (set `ORACLE_REMOTE_TOKEN` to avoid repeating it).
+   - `--model gemini-3.1-pro` (or another supported Gemini browser model) selects the Gemini web executor on the host. Upgrade both endpoints for remote Gemini; see [Gemini](gemini.md) for supported options. GPT models keep the ChatGPT browser path; `claude-opus-5-5` selects Claude web and `grok-4.1` selects Grok web.
+   - Claude and Grok browser adapters accept prompt text and reject direct file uploads; use API mode for provider uploads. Grok's Veloce/Fast mode is selected best-effort and recorded as unverified.
+   - `--remote-token` matches the token printed by `oracle serve` (set `ORACLE_REMOTE_TOKEN` in your secret environment to avoid repeating it). The host can read its service token from `--token-file`.
+   - For named browser accounts, configure matching `accountPool` entries on the client and host. `--account` / `--profile` selects the client-side entry; the host resolves its matching redacted profile key to the host's Chrome profile directory.
    - You can also set defaults in `~/.oracle/config.json` (`browser.remoteHost`, `browser.remoteToken`) so you don’t need the flags; env vars still override those when present.
-   - Cookies are **not** transferred from your laptop. The service reuses the dedicated automation profile on the host.
+   - Cookies are **not** transferred from your laptop. The service reuses the selected automation profile on the host.
 
 3. **What happens**
    - The CLI assembles the composed prompt + file bundle locally, sends them to the VM, and streams log lines/answer text back through the same HTTP connection.
    - The remote host uses a dedicated persistent automation profile by default. Sign in once in the Chrome window it opens, then leave that profile isolated from your interactive Chrome session.
-   - `oracle serve --browser-cookie-sync` restores the old behavior of copying cookies from the host's live Chrome profile. This is an explicit fallback: ChatGPT token rotation in the service browser can invalidate the host's interactive session.
+   - `oracle serve --browser-cookie-sync` restores the old behavior of copying cookies from the host's live Chrome profile. This is an explicit fallback: provider session rotation in the service browser can invalidate the host's interactive session.
    - Background/detached sessions (`--no-wait`) are disabled in remote mode so the CLI can keep streaming output.
    - `oracle serve` logs the DevTools port of the manual-login Chrome (e.g., `Manual-login Chrome DevTools port: 54371`). Runs automatically attach to that logged-in Chrome; you can use the printed port/JSON URL for debugging if needed.
 
 4. **Stop the host**
    - `Ctrl+C` on the VM shuts down the HTTP server. Shared manual-login Chrome can remain available for reuse. Restart `oracle serve` whenever you need a new session; omit `--token` to let it rotate automatically.
 
-This mode is ideal when you have a macOS VM (or spare Mac mini) logged into ChatGPT and you just want to run the CLI from another machine without ever copying profiles or keeping Chrome visible locally.
+This mode is ideal when you have a macOS VM (or spare Mac mini) logged into the provider websites you use and you just want to run the CLI from another machine without copying profiles or keeping Chrome visible locally.
 
 #### Optional concurrent admission
 
@@ -453,10 +472,18 @@ In queue mode, a disconnected caller gives up its waiting position or cancels it
 
 Programmatic `BrowserRunOptions.signal` requests cancellation explicitly even on a host using legacy admission. The client checks the host's `runCancellation` capability before sending such a run; older hosts remain usable without an AbortSignal. Plain clients on a legacy host retain their existing disconnect behavior.
 
+## Recovering stopped browser runs
+
+“Attachment menu focus changed” means Oracle's guarded menu activation lost focus or its conversation identity check failed. It stops instead of risking a click in a different control or chat. Keep the intended tab available, inspect `oracle status` and `oracle session <id>` to confirm whether anything was submitted, then rerun the command. Failed sessions do not trigger the duplicate-prompt guard; if a matching session is still marked running, reattach to it first. Use `--force` only when you have confirmed that starting a separate run will not duplicate a submitted prompt.
+
+Browser responses use `--browser-timeout` (default `20m`), independently of the API's `--timeout`. For example, `--browser-timeout 10m --browser-auto-reattach-timeout 0` bounds the initial wait and disables automatic recovery attempts. The heartbeat's “last change” tracks visible status changes, not backend reasoning progress, so a stale hint alone does not end a Pro run. `--zombie-timeout` controls session status display rather than browser execution.
+
+For a visible Cloudflare challenge, complete verification in the retained browser and rerun after checking the saved session's submission state. Oracle cannot guarantee that a persistent profile will prevent future challenges. To diagnose recurrence, use an unmodified current release and include the OS, Chrome version, exact flags, and redacted challenge/submission state; do not share cookies or profile data.
+
 ## Limitations / Follow-Up Plan
 
 - **Attachment lifecycle** – in `auto` mode we prefer inlining small text inputs into the composer. When uploads are selected, one text/source file stays native and multiple text/source files become one bundle. Text-only `auto` bundles stay flattened text so existing workflows keep direct text ingestion; `--browser-bundle-format zip` (or mixed raw inputs) creates a ZIP plus an extract instruction. Images, PDFs, archives, and other native attachments stay separate unless `--browser-bundle-files` is set or the upload cap requires a single archive. `--browser-bundle-files` selects the upload plan even for small auto inputs. Fallback bundles are created only if ChatGPT rejects the inline paste on compatible remote hosts. Clients probe the host capability before deferring; older hosts receive a prebuilt fallback so their attachment limits remain intact. Generated bundle directories are removed after the run. The automation waits for uploads to finish (send button enabled, upload chips visible) before submitting. Japanese attachment cards and the `送信` control are supported, including provider-added numeric filename suffixes during upload. Cleanup and submission stay within the active composer; a stale attachment that cannot be removed stops the run before sending.
-- **Model picker drift** – we rely on heuristics to pick GPT-5.6 / GPT-5.5 / GPT-5.4 / GPT-5.2 variants. If OpenAI changes the DOM we need to refresh the selectors quickly. Consider snapshot tests or a small “self check” command.
+- **Model picker drift** – we rely on visible labels to pick GPT-6 and its effort tiers. If OpenAI changes the DOM we need to refresh the selectors quickly. Consider snapshot tests or a small “self check” command.
 - **Non-mac platforms** – window hiding uses AppleScript today; Linux/Windows just ignore the flag. We should detect platforms explicitly and document the behavior.
 - **Streaming UX** – browser runs cannot stream tokens, so we emit heartbeat/status logs while waiting. Investigate whether we can stream clipboard deltas via mutation observers for a closer UX.
 

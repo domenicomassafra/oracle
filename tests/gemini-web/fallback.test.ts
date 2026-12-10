@@ -91,7 +91,7 @@ describe("Gemini web model fallback", () => {
     });
 
     expect(result.text).toBe("fallback ok");
-    expect(result.effectiveModel).toBe("gemini-3.5-flash-lite");
+    expect(result.effectiveModel).toBe("gemini-3.1-flash-lite");
     expect(generateCalls).toBe(2);
   });
 

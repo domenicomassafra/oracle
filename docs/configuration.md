@@ -11,7 +11,7 @@ JSON5 parsing, so trailing commas and comments are allowed.
 {
   // Default engine when neither CLI flag nor env decide
   engine: "api", // or "browser"
-  model: "gpt-5.5-pro", // older gpt-5.x-pro aliases → gpt-5.5-pro
+  model: "gpt-6.2-astra", // current API default; browser mode has its own GPT-6 Pro default
   search: "on", // "on" | "off"
 
   notify: {
@@ -45,8 +45,8 @@ JSON5 parsing, so trailing commas and comments are allowed.
     autoReattachDelayMs: 0, // delay before starting periodic auto-reattach attempts (0 = disabled)
     autoReattachIntervalMs: 0, // interval between auto-reattach attempts (0 = disabled)
     autoReattachTimeoutMs: 120000, // time budget per auto-reattach attempt (default: 2m)
-    modelStrategy: "select", // select | current | ignore (ChatGPT only; ignored for Gemini web)
-    thinkingTime: "extended", // light | standard | extended | extra-high | pro | heavy (ChatGPT Thinking/Pro models)
+    modelStrategy: "select", // select | strict | current | ignore (ChatGPT only; ignored by Gemini, Claude, and Grok web adapters)
+    thinkingTime: "extended", // light | standard | extended | extra-high | pro | heavy | max (ChatGPT Thinking/Pro models)
     researchMode: "off", // off | deep (ChatGPT Deep Research; browser only)
     manualLogin: false, // set true to reuse a persistent automation profile and sign in once (recommended; Windows defaults to true when unset)
     manualLoginProfileDir: null, // override profile dir (or set ORACLE_BROWSER_PROFILE_DIR)
@@ -73,7 +73,7 @@ JSON5 parsing, so trailing commas and comments are allowed.
   apiBaseUrl: "https://api.openai.com/v1", // override for LiteLLM / custom gateways
   // API-only, user-config-only overrides for known model keys.
   modelOverrides: {
-    "gpt-5.5": {
+    "gpt-6.2-astra": {
       apiModel: "gateway-model", // on-wire id exposed by the gateway
       reasoning: { effort: "xhigh" }, // or null to clear the bundled effort
       inputLimit: 1050000,
@@ -83,6 +83,38 @@ JSON5 parsing, so trailing commas and comments are allowed.
 }
 ```
 
+## Browser account pools
+
+Named browser accounts are configured only in the user file `~/.oracle/config.json`. Project configs cannot define or override `accountPool`.
+
+```json5
+{
+  accountPool: {
+    defaults: { gemini: "gemini-main" },
+    groups: {
+      text: ["gemini-main"],
+      image: ["gemini-main"],
+      video: ["gemini-main"],
+    },
+    accounts: {
+      "gemini-main": {
+        providers: ["gemini"],
+        profile: "Gemini main",
+        profileDir: "~/.oracle/profiles/gemini-main",
+        chromeProfile: "Default",
+        capabilities: ["text", "image", "video"],
+        role: "primary",
+        enabled: true,
+      },
+    },
+  },
+}
+```
+
+`providers` accepts `chatgpt`, `gemini`, `claude`, and `grok`. `profileDir` must be isolated per account; sharing a profile directory is rejected. `profile` is the friendly name used by `--profile`, while `chromeProfile` selects a Chrome profile inside that directory. `defaults` maps a provider to an account ID; `groups` optionally restricts which accounts may handle each capability. `role` should be a non-identifying class such as `primary`, `secondary`, `service`, or `owner`; other values are reduced to `custom` in receipts. `--account <id>` and `--profile <name>` are mutually exclusive.
+
+Oracle chooses `text` for ordinary prompts, `image` for `--generate-image` and `--edit-image`, and `video` for `--generate-video`. Account IDs and profile paths are kept out of provider receipts and selection errors.
+
 ## Project configs
 
 Put a project-level config at `.oracle/config.json` inside any project folder:
@@ -90,7 +122,7 @@ Put a project-level config at `.oracle/config.json` inside any project folder:
 ```json5
 {
   engine: "browser",
-  model: "gpt-5.5-pro",
+  model: "gpt-6-pro",
   browser: {
     chatgptUrl: "https://chatgpt.com/g/g-p-example/project",
     modelStrategy: "current",
@@ -115,6 +147,7 @@ paths in `~/.oracle/config.json`, environment variables, or explicit CLI flags.
 
 CLI flags and explicit override environment variables → effective config (project `.oracle/config.json` files over `~/.oracle/config.json`) → auto-detected environment → built-in defaults.
 
+- Without an explicit or saved model, browser runs request `gpt-6-pro` (GPT-6 with Pro effort); API runs retain the catalog default. Saved `model`, browser effort, and model strategy preferences are preserved.
 - The effective config starts with `~/.oracle/config.json`, then layers project `.oracle/config.json` files from parent to child. `engine`, `model`, `search`, `filesReport`, `heartbeatSeconds`, `maxFileSizeBytes`, and `apiBaseUrl` in the effective config override auto-detected values unless explicitly set on the CLI or through a supported override environment variable.
 - Project `.oracle/config.json` files can override safe workflow defaults such as `engine`, `model`, `search`, `filesReport`, `heartbeatSeconds`, `maxFileSizeBytes`, `promptSuffix`, and allowed `browser.*` workflow settings.
 - Provider routing and machine-local fields (`apiBaseUrl`, `modelOverrides`, `azure`, remote browser host/token defaults, Chrome binary/profile paths, cookie DB paths, cookie-sync opt-ins, and session retention cleanup) are ignored in project configs and are read only from the user config, environment variables, or explicit CLI flags.

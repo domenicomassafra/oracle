@@ -17,7 +17,7 @@ import {
   saveFirstGeminiImageFromOutput,
   waitForGeminiVideoUrl,
 } from "./client.js";
-import { geminiDeepThinkDomProvider } from "../browser/providers/index.js";
+import { geminiThinkingDomProvider } from "../browser/providers/index.js";
 import { resolveGeminiWebModel, type GeminiWebModelId } from "./models.js";
 import type { GeminiWebOptions, GeminiWebResponse } from "./types.js";
 import { openGeminiBrowserSession } from "./browserSessionManager.js";
@@ -170,15 +170,16 @@ async function loadGeminiCookiesFromCDP(
   }
 }
 
-async function runGeminiDeepThinkViaBrowser(
+async function runGeminiThinkingViaBrowser(
   prompt: string,
+  thinkingMode: "deep-think" | "extended-thinking",
   browserConfig: BrowserRunOptions["config"],
   log?: BrowserLogger,
 ): Promise<{ text: string; thoughts: string | null }> {
   const session = await openGeminiBrowserSession({
     browserConfig,
     keepBrowserDefault: true,
-    purpose: "Gemini Deep Think",
+    purpose: `Gemini ${thinkingMode}`,
     log,
   });
   try {
@@ -189,10 +190,10 @@ async function runGeminiDeepThinkViaBrowser(
       typeof Runtime.enable !== "function" ||
       typeof Runtime.evaluate !== "function"
     ) {
-      throw new Error("Chrome Runtime domain unavailable for Gemini Deep Think DOM automation.");
+      throw new Error("Chrome Runtime domain unavailable for Gemini thinking DOM automation.");
     }
     if (!Page || typeof Page.enable !== "function" || typeof Page.navigate !== "function") {
-      throw new Error("Chrome Page domain unavailable for Gemini Deep Think DOM automation.");
+      throw new Error("Chrome Page domain unavailable for Gemini thinking DOM automation.");
     }
     await Runtime.enable();
     await Page.enable();
@@ -206,18 +207,19 @@ async function runGeminiDeepThinkViaBrowser(
     await Page.navigate({ url: "https://gemini.google.com/app" });
     await delay(3_000);
 
-    const domResult = await runProviderDomFlow(geminiDeepThinkDomProvider, {
+    const domResult = await runProviderDomFlow(geminiThinkingDomProvider, {
       prompt,
       evaluate,
       delay,
       log,
       state: {
+        thinkingMode,
         inputTimeoutMs: browserConfig?.inputTimeoutMs,
         timeoutMs: browserConfig?.timeoutMs,
       },
     });
 
-    log?.(`[gemini-web] Deep Think response received (${domResult.text.length} chars).`);
+    log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
     return domResult;
   } finally {
     await session.close();
@@ -354,6 +356,7 @@ export function createGeminiWebExecutor(
     const model: GeminiWebModelId = resolveGeminiWebModel(
       runOptions.model ?? runOptions.config?.desiredModel,
       log,
+      { allowFallback: geminiOptions.browserMode !== "dom" },
     );
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
     const editImagePath = resolveInvocationPath(geminiOptions.editImage);
@@ -377,6 +380,7 @@ export function createGeminiWebExecutor(
 
     const modeSelection = selectGeminiExecutionMode({
       model,
+      browserMode: geminiOptions.browserMode,
       attachmentPaths,
       generateImagePath,
       editImagePath,
@@ -386,8 +390,15 @@ export function createGeminiWebExecutor(
     const domClient: IGeminiExecutionClient = {
       mode: "dom",
       execute: async () => {
-        log?.("[gemini-web] Using browser DOM automation for Deep Think.");
-        const browserResult = await runGeminiDeepThinkViaBrowser(prompt, runOptions.config, log);
+        const thinkingMode =
+          model === "gemini-3-pro-deep-think" ? "deep-think" : "extended-thinking";
+        log?.(`[gemini-web] Using browser DOM automation for ${thinkingMode}.`);
+        const browserResult = await runGeminiThinkingViaBrowser(
+          prompt,
+          thinkingMode,
+          runOptions.config,
+          log,
+        );
         const tookMs = Date.now() - startTime;
         let answerMarkdown = browserResult.text;
         if (geminiOptions.showThoughts && browserResult.thoughts) {

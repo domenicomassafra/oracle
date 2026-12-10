@@ -41,7 +41,7 @@ export interface BrowserSessionConfig {
     adapter: string;
     accountRole: string;
     profileKey: string;
-    capability: "text" | "image";
+    capability: "text" | "image" | "video";
   };
   chromeProfile?: string | null;
   chromePath?: string | null;
@@ -178,7 +178,7 @@ export interface BrowserModelSelectionEvidence {
   strategy?: BrowserModelStrategy;
   status: BrowserModelSelectionEvidenceStatus;
   verified: boolean;
-  source: "chatgpt-model-picker" | "gemini-web-client" | "config";
+  source: "chatgpt-model-picker" | "gemini-web-client" | "provider-web" | "config";
   capturedAt: string;
 }
 
@@ -330,6 +330,7 @@ export interface StoredRunOptions {
   aspectRatio?: string;
   geminiShowThoughts?: boolean;
   geminiAllowModelFallback?: boolean;
+  geminiBrowserMode?: "auto" | "http" | "dom";
 }
 
 export interface SessionMetadata {
@@ -817,6 +818,7 @@ export async function initializeSession(
       aspectRatio: options.aspectRatio,
       geminiShowThoughts: options.geminiShowThoughts,
       geminiAllowModelFallback: options.geminiAllowModelFallback,
+      geminiBrowserMode: options.geminiBrowserMode,
     },
   };
   await ensureDir(modelsDir(sessionId));

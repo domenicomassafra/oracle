@@ -16,6 +16,9 @@ import type {
 } from "../browser/types.js";
 import type { CookieParam } from "../browser/types.js";
 import { getOracleHomeDir } from "../oracleHome.js";
+import { MODEL_CONFIGS } from "../oracle/config.js";
+
+export const DEFAULT_BROWSER_MODEL: ModelName = "gpt-6-pro";
 
 const DEFAULT_BROWSER_TIMEOUT_MS = 1_200_000;
 const DEFAULT_BROWSER_INPUT_TIMEOUT_MS = 60_000;
@@ -33,6 +36,11 @@ const CURRENT_CHATGPT_PRO_ALIASES = new Set([
 // Ordered array: most specific models first to ensure correct selection.
 // The browser label is passed to the model picker which fuzzy-matches against ChatGPT's UI.
 const BROWSER_MODEL_LABELS: [ModelName, string][] = [
+  ["gpt-6.2-astra", "GPT-6.2 Astra"],
+  ["gpt-6.2-sol", "GPT-6.2 Sol"],
+  ["gpt-6.1-sol", "GPT-6.1 Sol"],
+  ["gpt-6.1-terra", "GPT-6.1 Terra"],
+  ["gpt-6-luna", "GPT-6 Luna"],
   // Most specific first (e.g., "gpt-5.2-thinking" before "gpt-5.2")
   // GPT-6 (Astra) is a model radio; GPT-6 Pro selects that radio with Pro power.
   // The picker also recognizes the legacy Latest labels for older layouts.
@@ -53,8 +61,8 @@ const BROWSER_MODEL_LABELS: [ModelName, string][] = [
   ["gpt-5.4", "Thinking 5.4"],
   ["gpt-5.2", "GPT-5.2"], // Selects "Auto" in ChatGPT UI
   ["gpt-5.1", "GPT-5.2"], // Legacy alias → Auto
-  ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"],
-  ["gemini-3.6-flash", "Gemini 3.6 Flash"],
+  ["gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"],
+  ["gemini-3.5-flash", "Gemini 3.5 Flash"],
   ["gemini-3.1-pro", "Gemini 3.1 Pro"],
   ["gemini-3-pro", "Gemini 3.1 Pro"],
   ["gemini-3-pro-deep-think", "gemini-3-deep-think"],
@@ -114,6 +122,7 @@ export interface BrowserFlagOptions {
 
 export function normalizeChatGptModelForBrowser(model: ModelName): ModelName {
   const normalized = model.toLowerCase() as ModelName;
+  if (normalized === "latest") return "gpt-6.2-astra";
   // Browser-only alias: gpt-6-pro keeps its name so the Pro tier default survives (label "GPT-6").
   if (isGpt6ProAlias(normalized)) {
     return "gpt-6-pro" as ModelName;
@@ -183,7 +192,7 @@ export function resolveDefaultBrowserThinkingTime({
   modelStrategy?: BrowserModelStrategy;
 }): ThinkingTimeLevel | undefined {
   const strategy = normalizeBrowserModelStrategy(modelStrategy) ?? DEFAULT_MODEL_STRATEGY;
-  if (strategy !== "select") return undefined;
+  if (strategy !== "select" && strategy !== "strict") return undefined;
   const normalizedModel = normalizeChatGptModelForBrowser(model as ModelName);
   return isCurrentChatGptProAlias(requestedModel ?? model) ||
     isGpt6ProAlias(requestedModel ?? model) ||
@@ -219,8 +228,8 @@ export async function buildBrowserConfig(
   const desiredModelOverride = options.browserModelLabel?.trim();
   const normalizedOverride = desiredModelOverride?.toLowerCase() ?? "";
   const baseModel = options.model.toLowerCase();
-  const isChatGptModel =
-    (baseModel.startsWith("gpt-") || isGpt6Alias(baseModel)) && !baseModel.includes("codex");
+  const isProviderWebModel = baseModel.startsWith("claude") || baseModel.startsWith("grok");
+  const isChatGptModel = baseModel.startsWith("gpt-") && !baseModel.includes("codex");
   const shouldUseOverride =
     !isChatGptModel && normalizedOverride.length > 0 && normalizedOverride !== baseModel;
   const modelStrategy =
@@ -262,15 +271,13 @@ export async function buildBrowserConfig(
   const rawUrl = options.chatgptUrl ?? options.browserUrl;
   const url = rawUrl ? normalizeChatgptUrl(rawUrl, CHATGPT_URL) : undefined;
 
-  const desiredModel = isChatGptModel
-    ? mapModelToBrowserLabel(options.model)
-    : shouldUseOverride
-      ? desiredModelOverride
-      : baseModel.startsWith("gemini")
-        ? mapModelToBrowserLabel(options.model)
-        : baseModel.startsWith("claude") || baseModel.startsWith("grok")
-          ? options.model
-          : mapModelToBrowserLabel(options.model);
+  const desiredModel = isProviderWebModel
+    ? options.model
+    : isChatGptModel
+      ? mapModelToBrowserLabel(options.model)
+      : shouldUseOverride
+        ? desiredModelOverride
+        : mapModelToBrowserLabel(options.model);
 
   return {
     chromeProfile: options.copyProfile
@@ -378,7 +385,7 @@ export async function buildBrowserConfig(
 }
 
 function assertBrowserModelAvailable(model: ModelName, modelStrategy: BrowserModelStrategy): void {
-  if (modelStrategy !== "select") return;
+  if (modelStrategy !== "select" && modelStrategy !== "strict") return;
   const normalized = normalizeChatGptModelForBrowser(model);
   if (
     normalized !== "gpt-5.2" &&
@@ -466,6 +473,9 @@ export function mapModelToBrowserLabel(model: ModelName): string {
       return label;
     }
   }
+  if (normalized.startsWith("gpt-") && Object.hasOwn(MODEL_CONFIGS, normalized)) {
+    throw new Error(`${normalized} has no verified ChatGPT browser label. Use --engine api.`);
+  }
   return DEFAULT_MODEL_TARGET;
 }
 
@@ -481,6 +491,7 @@ export function resolveBrowserModelLabel(input: string | undefined, model: Model
   const normalizedInput = trimmed.toLowerCase();
   if (
     normalizedInput === model.toLowerCase() ||
+    (normalizedInput === "latest" && model === "gpt-6.2-astra") ||
     (isGpt6Alias(normalizedInput) && (model === "gpt-6-astra" || model === "gpt-6-pro")) ||
     (isGpt6ProAlias(normalizedInput) && model === "gpt-6-pro")
   ) {

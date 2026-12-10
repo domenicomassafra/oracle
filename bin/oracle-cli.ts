@@ -45,7 +45,7 @@ import {
   dedupePathInputs,
 } from "../src/cli/options.js";
 import { copyToClipboard } from "../src/cli/clipboard.js";
-import { isGpt6ProAlias } from "../src/cli/browserConfig.js";
+import { DEFAULT_BROWSER_MODEL, isGpt6ProAlias } from "../src/cli/browserConfig.js";
 import { buildMarkdownBundle } from "../src/cli/markdownBundle.js";
 import {
   detachedCancellationExitCode,
@@ -160,7 +160,7 @@ interface CliOptions extends OptionValues {
   browserNoFocus?: boolean;
   browserKeepBrowser?: boolean;
   browserTab?: string;
-  browserModelStrategy?: "select" | "current" | "ignore";
+  browserModelStrategy?: "select" | "strict" | "current" | "ignore";
   browserManualLogin?: boolean;
   browserManualLoginProfileDir?: string;
   copyProfile?: string;
@@ -186,6 +186,7 @@ interface CliOptions extends OptionValues {
   aspect?: string;
   geminiShowThoughts?: boolean;
   geminiFallback?: boolean;
+  geminiBrowserMode?: "auto" | "http" | "dom";
   copyMarkdown?: boolean;
   copy?: boolean;
   verbose?: boolean;
@@ -398,7 +399,7 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
 program
   .name("oracle")
   .description(
-    "One-shot GPT-5.5 Pro / GPT-5.5 / GPT-5.1 Codex tool for hard questions that benefit from large file context and server-side search.",
+    "One-shot frontier-model second opinion tool for GPT-6.2 Astra, Gemini 4, Claude 5.5, and Grok 4.1 with large file context.",
   )
   .version(VERSION)
   .argument("[prompt]", "Prompt text (shorthand for --prompt).")
@@ -457,21 +458,21 @@ program
   .option("-s, --slug <words>", "Custom session slug (3-5 words).")
   .option(
     "-m, --model <model>",
-    "Model to target (gpt-5.5-pro default). GPT-5.6 aliases gpt-5.6 and gpt-5.6-sol work with the OpenAI API or ChatGPT browser. In browser mode, generic Pro aliases follow the current GPT-5.6 Sol target; use explicit gpt-5.5-pro to pin GPT-5.5. Retired GPT-5.2 base/Instant/Thinking aliases are API-only. Other API targets include gpt-5.1-codex, gpt-5.2, gpt-5.2-instant, Gemini, Claude, and custom model IDs.",
+    "Model to target (browser default: gpt-6-pro; API default follows the current model catalog). Explicit model IDs and provider aliases remain available. Browser models require matching visible picker evidence; see oracle docs models.",
     normalizeModelOption,
   )
   .option(
     "--account <id>",
-    "Named owner-local browser account from ~/.oracle/config.json (identity is redacted in receipts).",
+    "Named browser account from ~/.oracle/config.json (account IDs are redacted in receipts).",
   )
   .option(
     "--profile <name>",
-    "Owner-facing isolated Chrome profile from ~/.oracle/config.json; cannot be combined with --account.",
+    "Friendly name of an isolated Chrome profile from ~/.oracle/config.json; cannot be combined with --account.",
   )
   .addOption(
     new Option(
       "--models <models>",
-      'Comma-separated API model list to query in parallel (e.g., "gpt-5.5-pro,gemini-3-pro").',
+      'Comma-separated API model list to query in parallel (e.g., "gpt-6.2-astra,gemini-4-carbon").',
     )
       .argParser(collectModelList)
       .default([]),
@@ -479,19 +480,19 @@ program
   .addOption(
     new Option(
       "--reasoning-effort <effort>",
-      "Reasoning effort for GPT-6 Astra and GPT-5.6 API models (Astra requires low or higher).",
+      "Reasoning effort for GPT-6.2, GPT-5.6, and Claude 5.5 API models (Astra requires low or higher).",
     ).choices(["none", "low", "medium", "high", "xhigh", "max"]),
   )
   .addOption(
     new Option(
       "--reasoning-mode <mode>",
-      'Responses API reasoning execution mode for GPT-6 Astra and GPT-5.6 models ("standard" or "pro").',
+      'Responses API reasoning execution mode for GPT-6.2 and GPT-5.6 models ("standard" or "pro").',
     ).choices(["standard", "pro"]),
   )
   .addOption(
     new Option(
       "-e, --engine <mode>",
-      "Execution engine (api | browser). Browser engine: GPT models automate ChatGPT; Gemini models use a cookie-based client for gemini.google.com. If omitted, oracle picks api when OPENAI_API_KEY is set, otherwise browser.",
+      "Execution engine (api | browser). Browser routes GPT to ChatGPT, Gemini to gemini.google.com, Claude to claude.ai, and Grok to grok.com using signed-in browser sessions. If omitted, oracle picks api when OPENAI_API_KEY is set, otherwise browser.",
     ).choices(["api", "browser"]),
   )
   .addOption(
@@ -846,13 +847,13 @@ program
   .addOption(
     new Option(
       "--browser-model-strategy <mode>",
-      "ChatGPT model picker strategy: select (default) switches to the requested model, current keeps the active model, ignore skips the picker entirely.",
-    ).choices(["select", "current", "ignore"]),
+      "ChatGPT model picker strategy: select (default) switches models, strict also requires an observed model label, current keeps the active model, ignore skips the picker.",
+    ).choices(["select", "strict", "current", "ignore"]),
   )
   .addOption(
     new Option(
       "--browser-thinking-time <level>",
-      "Thinking time intensity for Thinking/Pro models: light, standard, extended, extra-high (Extra High), pro (Pro tier of the active model), heavy, or ChatGPT UI aliases.",
+      "Thinking time intensity for Thinking/Pro models: light, standard, extended, extra-high, pro, heavy, max, or ChatGPT UI aliases.",
     )
       .argParser(parseThinkingTimeOption)
       .hideHelp(),
@@ -956,7 +957,7 @@ program
   .addOption(
     new Option(
       "--generate-video <file>",
-      "Generate a video with Gemini web (Veo) and save it as .mp4 (Gemini browser mode; --file <image> is sent as the starting image).",
+      "Generate a video with Gemini web (Veo) and save it as .mp4 (local Gemini browser mode only; --file <image> is the starting frame; remote runs are refused).",
     ),
   )
   .addOption(new Option("--output <file>", "Output file path for image operations."))
@@ -971,6 +972,12 @@ program
       "--gemini-show-thoughts",
       "Display Gemini thinking process (Gemini web/cookie mode only).",
     ).default(false),
+  )
+  .addOption(
+    new Option(
+      "--gemini-browser-mode <mode>",
+      "Gemini browser transport: auto preserves existing routing; http forces the cookie client; dom explicitly opts into experimental text-only thinking UI automation (local Chrome only).",
+    ).choices(["auto", "http", "dom"]),
   )
   .option(
     "--no-gemini-fallback",
@@ -1507,6 +1514,7 @@ function buildRunOptions(
     aspectRatio: overrides.aspectRatio ?? options.aspect,
     geminiShowThoughts: overrides.geminiShowThoughts ?? options.geminiShowThoughts,
     geminiAllowModelFallback: overrides.geminiAllowModelFallback ?? options.geminiFallback,
+    geminiBrowserMode: overrides.geminiBrowserMode ?? options.geminiBrowserMode,
     outputPath: overrides.outputPath ?? options.output,
     browserFollowUps: overrides.browserFollowUps ?? options.browserFollowUp ?? [],
     background: overrides.background ?? undefined,
@@ -1817,6 +1825,7 @@ function buildRunOptionsFromMetadata(metadata: SessionMetadata): RunOracleOption
     aspectRatio: stored.aspectRatio,
     geminiShowThoughts: stored.geminiShowThoughts,
     geminiAllowModelFallback: stored.geminiAllowModelFallback,
+    geminiBrowserMode: stored.geminiBrowserMode,
     outputPath: stored.outputPath,
     browserFollowUps: stored.browserFollowUps,
     background: stored.background,
@@ -2071,7 +2080,8 @@ async function runRootCommand(options: CliOptions): Promise<void> {
     ? Array.from(new Set(options.models!.map((entry) => resolveApiModel(entry))))
     : [];
   const cliModelArg =
-    normalizeModelOption(options.model) || (multiModelProvided ? "" : DEFAULT_MODEL);
+    normalizeModelOption(options.model) ||
+    (multiModelProvided ? "" : engine === "browser" ? DEFAULT_BROWSER_MODEL : DEFAULT_MODEL);
   const resolvedModelCandidate: ModelName = multiModelProvided
     ? normalizedMultiModels[0]
     : engine === "browser"
@@ -2112,6 +2122,9 @@ async function runRootCommand(options: CliOptions): Promise<void> {
   }
   const resolvedModel: ModelName =
     normalizedMultiModels[0] ?? (isGemini ? resolveApiModel(cliModelArg) : resolvedModelCandidate);
+  if (options.geminiBrowserMode && (engine !== "browser" || !isGemini)) {
+    throw new Error("--gemini-browser-mode requires --engine browser and a Gemini model.");
+  }
   // A user-config apiModel override (known models only) wins over Gemini alias
   // remapping and the bundled apiModel, so it becomes the on-wire request id.
   const apiModelOverrides = engine === "api" ? userConfig.modelOverrides : undefined;
@@ -2284,8 +2297,9 @@ async function runRootCommand(options: CliOptions): Promise<void> {
     | ReturnType<typeof import("../src/accounts.js").providerReceiptForAccount>
     | undefined;
   if (engine === "browser") {
-    const { resolveBrowserAccount, providerReceiptForAccount } = await import("../src/accounts.js");
-    const capability = options.generateImage || options.editImage ? "image" : "text";
+    const { capabilityForBrowserRequest, resolveBrowserAccount, providerReceiptForAccount } =
+      await import("../src/accounts.js");
+    const capability = capabilityForBrowserRequest(options);
     const account = resolveBrowserAccount({
       config: userConfig,
       model: activeModel,

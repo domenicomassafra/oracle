@@ -1,20 +1,22 @@
 ---
 title: Overview
 permalink: /
-description: "Oracle bundles your prompt and files so a mythical pro agent — GPT-5.5 Pro, Gemini 3.1 Pro, Claude Opus, and friends — can answer with real repository context. CLI, MCP, browser, and API in one tool."
+description: "Oracle bundles your prompt and files so GPT-6.2 Astra, Gemini 4, Claude 5.5, Grok 4.1, and other frontier models can answer with real repository context. CLI, MCP, browser, and API in one tool."
 ---
 
 ## Try it
 
 After installing (`brew install steipete/tap/oracle` or `npm i -g @steipete/oracle`), every consult is a one-liner.
 
+Those package commands install upstream Oracle. This fork is not published to npm; build this checkout with `pnpm install`, `pnpm build`, and `npm install -g .` to use its Claude/Grok browser adapters, account pools, and Gemini Veo video generation.
+
 ```bash
-# Browser path — no API key, drives ChatGPT directly (default: GPT-5.5 Pro).
+# Browser path — no API key, uses the signed-in ChatGPT session (default: GPT-6 Pro).
 oracle --engine browser --browser-manual-login -p "Review the storage layer for schema drift" --file "src/**/*.ts"
 
 # API path — multi-model cross-check in one run.
 oracle -p "Cross-check the data layer assumptions" \
-  --models gpt-5.5-pro,gemini-3-pro,claude-4.6-sonnet \
+  --models gpt-6.2-astra,gemini-4-carbon,claude-opus-5-5,grok-4.1 \
   --file "src/**/*.ts"
 
 # Manual fallback — assemble the bundle and copy it to your clipboard.
@@ -30,8 +32,8 @@ oracle --followup <id> -p "Re-evaluate with this new context" --file "src/**/*.t
 
 ## What Oracle does
 
-- **One CLI to a stable of pro agents.** GPT-5.5 Pro (default), GPT-5.5, GPT-5.4 Pro, GPT-5.4, GPT-5.2 Pro, GPT-5.1 Pro, GPT-5.1 Codex, Gemini 3.1 Pro, Gemini 3.5 Flash, Gemini 3.1 Flash-Lite, Claude Sonnet 4.6, Claude Opus 4.1 — plus any OpenRouter id.
-- **Engines, plural.** API mode for reliability, browser mode (Chrome over CDP) when you don't want to pay or want the Pro tier, `--render --copy` when neither is an option.
+- **One CLI to a stable of pro agents.** GPT-6.2 Astra, GPT-6 Pro, Gemini 4 Carbon, Gemini 3.1 Pro, Claude 5.5, Grok 4.1, and any OpenRouter id.
+- **Engines, plural.** API mode for reliability, browser mode for signed-in ChatGPT, Gemini, Claude, and Grok sessions, `--render --copy` when neither is an option.
 - **Multi-model in one run.** Aggregate cost, token usage, and lineage across providers in a single command.
 - **Recoverable panels.** `doctor --providers`, `--preflight`, `--route`, and `--allow-partial` make provider/key failures clear without losing successful model output.
 - **Followups + lineage.** Continue from any stored session id or `resp_…` response id; `oracle status` shows parent/child trees.
@@ -43,15 +45,15 @@ oracle --followup <id> -p "Re-evaluate with this new context" --file "src/**/*.t
 ## Pick your path
 
 - **Trying it.** [Install](install.md) → [Quickstart](quickstart.md). Five minutes from `brew install` to your first answer.
-- **Choosing a model.** The [Mythical Pro Agents](mythical-pro-agents.md) lineup covers when to reach for GPT-5.5 Pro vs. Gemini 3.1 Pro vs. Claude Opus, and what each costs.
+- **Choosing a model.** The [Mythical Pro Agents](mythical-pro-agents.md) lineup covers when to reach for GPT-6.2 Astra, Gemini 4, Claude 5.5, or Grok 4.1, and what each costs.
 - **Wiring up an agent.** [Agents](agents.md) covers Claude Code, Codex, Cursor, and the `oracle` skill. [MCP](mcp.md) plugs Oracle into any MCP-aware client.
 - **Driving ChatGPT without keys.** [Browser mode](browser-mode.md) walks through manual-login profiles, attach-running, remote browsers, and Deep Research.
 - **Long Pro runs.** [Sessions](sessions.md) and the [followup](followup.md) flow handle background runs, reattach, and lineage.
 
 ## Why "mythical pro agents"?
 
-The frontier models marked "Pro" — GPT-5.5 Pro, Gemini 3.1 Pro, Claude Opus, OpenAI Deep Research — are slow, expensive, and gated behind ChatGPT Plus / Pro tiers, separate APIs, or per-token bills that scale fast. Oracle is the single entry point: one config, one session store, one set of flags. Bundle the right files, ask the right model, get a second opinion without remembering which provider charges for what.
+The frontier models marked "Pro" — GPT-6 Pro, Gemini 3.1 Pro, Claude Opus 5.5, OpenAI Deep Research — are slow, expensive, and gated behind ChatGPT / Google / Anthropic / xAI accounts, separate APIs, or per-token bills that scale fast. Oracle is the single entry point: one config, one session store, one set of flags. Bundle the right files, ask the right model, get a second opinion without remembering which provider charges for what.
 
 ## Project
 
-Active development under MIT. The [changelog](https://github.com/steipete/oracle/blob/main/CHANGELOG.md) tracks recent releases. Source on [GitHub](https://github.com/steipete/oracle). Not affiliated with OpenAI, Google, or Anthropic.
+Active development under MIT. The [changelog](https://github.com/domenicomassafra/oracle/blob/main/CHANGELOG.md) tracks this fork's changes. Source on [GitHub](https://github.com/domenicomassafra/oracle); upstream project: [steipete/oracle](https://github.com/steipete/oracle). Not affiliated with OpenAI, Google, Anthropic, or xAI.

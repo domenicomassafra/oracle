@@ -38,6 +38,8 @@ npx -y @steipete/oracle --help
 
 See the [installation guide](docs/install.md) for pnpm, updates, API keys, and storage paths.
 
+This fork adds Claude/Grok browser adapters, isolated account pools, and Gemini Veo video generation that are not in the upstream npm release. The fork itself is not published to npm; to install these additions, build from this checkout with `pnpm install`, `pnpm build`, then `npm install -g .`.
+
 ## Quick start
 
 Build a review bundle locally before connecting any model:
@@ -63,13 +65,13 @@ Oracle chooses API mode when an OpenAI key is available and browser mode otherwi
 
 ## Choose an engine
 
-| Path    | Use it when                                                                 | Setup                                                |
-| ------- | --------------------------------------------------------------------------- | ---------------------------------------------------- |
-| API     | You want provider APIs, reliable automation, or multiple models in one run. | Set the key for the provider you use.                |
-| Browser | You want Oracle to use a signed-in ChatGPT or Gemini browser session.       | Install Chrome and complete the one-time login flow. |
-| Render  | You want to inspect, copy, or paste the bundle yourself.                    | No account or key is required.                       |
+| Path    | Use it when                                                                  | Setup                                                |
+| ------- | ---------------------------------------------------------------------------- | ---------------------------------------------------- |
+| API     | You want provider APIs, reliable automation, or multiple models in one run.  | Set the key for the provider you use.                |
+| Browser | You want Oracle to use a signed-in ChatGPT, Gemini, Claude, or Grok session. | Install Chrome and complete the one-time login flow. |
+| Render  | You want to inspect, copy, or paste the bundle yourself.                     | No account or key is required.                       |
 
-API mode supports OpenAI, Azure OpenAI, Anthropic, Gemini, xAI, OpenRouter, and compatible endpoints. Browser mode uses Chrome automation for ChatGPT and a cookie-based Gemini client. See [browser mode](docs/browser-mode.md) and [provider endpoints](docs/openai-endpoints.md) for setup and limits.
+API mode supports OpenAI, Azure OpenAI, Anthropic, Gemini, xAI, OpenRouter, and compatible endpoints. The API default is GPT-6.2 Astra; `--model claude` selects Claude Opus 5.5 and `--model gemini` selects Gemini 4 Carbon. See the [current model catalog](docs/models.md) for explicit IDs, prices, limits, browser availability, and retirements. With no explicit or saved model, browser mode requests GPT-6 Pro. Browser mode routes GPT to ChatGPT, Gemini to Gemini web, Claude to claude.ai, and Grok to grok.com. See [browser mode](docs/browser-mode.md) and [provider endpoints](docs/openai-endpoints.md) for setup and limits.
 
 ## Control the context
 
@@ -82,7 +84,7 @@ oracle --dry-run summary --files-report \
   --file "!**/*.test.ts"
 ```
 
-Generated text bundles include stable line numbers so answers can cite `path:line`. In browser mode, one uploaded text/source file stays native and multiple text/source files are packed into one bundle: flattened text for text-only `auto` uploads, or a ZIP when raw files are present or `--browser-bundle-format zip` is set. Native images and documents remain direct attachments when possible. The [CLI reference](docs/cli-reference.md) lists the file, size, output, and browser controls.
+Generated text bundles include stable line numbers so answers can cite `path:line`. In ChatGPT and Gemini browser mode, one uploaded text/source file stays native and multiple text/source files are packed into one bundle: flattened text for text-only `auto` uploads, or a ZIP when raw files are present or `--browser-bundle-format zip` is set. Claude and Grok browser adapters currently accept prompt text and do not upload direct file attachments; use API mode for those inputs. The [CLI reference](docs/cli-reference.md) lists the file, size, output, and browser controls.
 
 ## Sessions and follow-ups
 
@@ -102,14 +104,14 @@ For agent integrations, run the `oracle-mcp` stdio server or install the Oracle 
 
 ## Documentation
 
-| Topic                      | Guide                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Installation and first run | [Install](docs/install.md) · [Quickstart](docs/quickstart.md)                                                                               |
-| Browser automation         | [Browser mode](docs/browser-mode.md) · [Linux](docs/linux.md) · [Windows](docs/windows.md)                                                  |
-| Providers                  | [OpenAI and Azure](docs/openai-endpoints.md) · [Anthropic](docs/anthropic.md) · [Gemini](docs/gemini.md) · [OpenRouter](docs/openrouter.md) |
-| Runs and models            | [Sessions](docs/sessions.md) · [Follow-ups](docs/followup.md) · [Multi-model](docs/multimodel.md)                                           |
-| Configuration and commands | [Configuration](docs/configuration.md) · [CLI reference](docs/cli-reference.md)                                                             |
-| Agent integrations         | [Agents](docs/agents.md) · [MCP](docs/mcp.md) · [Bridge](docs/bridge.md)                                                                    |
+| Topic                      | Guide                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Installation and first run | [Install](docs/install.md) · [Quickstart](docs/quickstart.md)                                                                                                      |
+| Browser automation         | [Browser mode](docs/browser-mode.md) · [Linux](docs/linux.md) · [Windows](docs/windows.md)                                                                         |
+| Providers                  | [OpenAI and Azure](docs/openai-endpoints.md) · [Anthropic](docs/anthropic.md) · [Gemini](docs/gemini.md) · [Grok](docs/grok.md) · [OpenRouter](docs/openrouter.md) |
+| Runs and models            | [Sessions](docs/sessions.md) · [Follow-ups](docs/followup.md) · [Multi-model](docs/multimodel.md)                                                                  |
+| Configuration and commands | [Configuration](docs/configuration.md) · [CLI reference](docs/cli-reference.md)                                                                                    |
+| Agent integrations         | [Agents](docs/agents.md) · [MCP](docs/mcp.md) · [Bridge](docs/bridge.md)                                                                                           |
 
 ## Related projects
 
