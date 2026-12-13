@@ -26,6 +26,8 @@ export interface BrowserConfigDefaults {
   chromeCookiePath?: string | null;
   attachRunning?: boolean;
   chatgptUrl?: string | null;
+  /** Host-local Google account selector for Gemini web; never copied to browser session metadata. */
+  geminiAuthuser?: string | number | null;
   url?: string;
   /** Delegate browser automation to a remote `oracle serve` instance (host:port). */
   remoteHost?: string | null;
@@ -123,6 +125,13 @@ export interface UserConfig {
   modelOverrides?: ModelOverridesConfig;
   /** User-local named browser profiles and capability policy. Never loaded from project config. */
   accountPool?: AccountPoolConfig;
+}
+
+/** Remove the host-only Gemini selector before browser defaults cross a session boundary. */
+export function withoutGeminiAuthuser<T extends object>(config: T): Omit<T, "geminiAuthuser"> {
+  const sanitized = { ...config } as T & { geminiAuthuser?: unknown };
+  delete sanitized.geminiAuthuser;
+  return sanitized as Omit<T, "geminiAuthuser">;
 }
 
 export const PROJECT_CONFIG_RELATIVE_PATH = path.join(".oracle", "config.json");

@@ -10,6 +10,7 @@
 - Gemini: add local Veo video generation through `--generate-video`, with account selection routed through the `video` capability.
 - Claude API: preserve prompt text across segmented input blocks, stream partial output progressively, and use adaptive thinking for Claude 5.5 models.
 - Search: honor model `supportsSearch` metadata before attaching provider search tools.
+- Gemini web: add the host-local `browser.geminiAuthuser` selector to app navigation and account-scoped RPC paths; fail closed when Google cannot resolve the selector without putting it in remote payloads or session metadata.
 
 ## 0.26.0 - 2026-12-09
 
