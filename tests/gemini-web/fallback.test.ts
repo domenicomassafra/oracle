@@ -75,7 +75,10 @@ describe("Gemini web model fallback", () => {
         Object.defineProperty(response, "url", { value: "https://gemini.google.com/u/1/app" });
         return response;
       }
-      if (url === "https://gemini.google.com/u/1/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate") {
+      if (
+        url ===
+        "https://gemini.google.com/u/1/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate"
+      ) {
         expect(init?.headers).toMatchObject({ referer: "https://gemini.google.com/u/1/app" });
         return new Response(successResponse("work account"), { status: 200 });
       }
@@ -117,6 +120,27 @@ describe("Gemini web model fallback", () => {
         authuser: "1",
       }),
     ).rejects.toThrow("Gemini resolved a different account");
+  });
+
+  it("fails closed when the email selector does not resolve to an account-scoped path", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "https://gemini.google.com/app?authuser=work%40example.com") {
+        const response = new Response("unresolved");
+        Object.defineProperty(response, "url", { value: "https://gemini.google.com/app" });
+        return response;
+      }
+      throw new Error("Unexpected fetch URL: " + url);
+    });
+
+    await expect(
+      runGeminiWebWithFallback({
+        prompt: "test",
+        model: "gemini-3.1-pro",
+        cookieMap: { SID: "cookie" },
+        authuser: "work@example.com",
+      }),
+    ).rejects.toThrow("Gemini did not resolve the configured account selector.");
   });
 
   it("preserves the existing Flash-Lite fallback by default", async () => {

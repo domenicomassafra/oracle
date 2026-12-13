@@ -142,11 +142,20 @@ async function loadGeminiCookiesFromCDP(
     await Page.navigate({ url: buildGeminiAppUrl(authuser) });
     await delay(2_000);
     if (authuser) {
-      if (!Runtime || typeof Runtime.enable !== "function" || typeof Runtime.evaluate !== "function") {
-        throw new Error("Chrome Runtime domain unavailable to verify the configured Gemini account.");
+      if (
+        !Runtime ||
+        typeof Runtime.enable !== "function" ||
+        typeof Runtime.evaluate !== "function"
+      ) {
+        throw new Error(
+          "Chrome Runtime domain unavailable to verify the configured Gemini account.",
+        );
       }
       await Runtime.enable();
-      const { result } = await Runtime.evaluate({ expression: "location.href", returnByValue: true });
+      const { result } = await Runtime.evaluate({
+        expression: "location.href",
+        returnByValue: true,
+      });
       if (typeof result?.value !== "string") {
         throw new Error("Gemini did not expose its resolved account URL.");
       }
@@ -370,8 +379,20 @@ async function resolveGeminiAuthuser(): Promise<string | undefined> {
   // Keep the raw Google account selector on the host. It must never enter
   // BrowserSessionConfig, remote payloads, or persisted session metadata.
   const { config } = await loadUserConfig({ includeProject: false });
-  const selector = config.browser?.geminiAuthuser?.trim();
-  return selector || undefined;
+  const selector: unknown = config.browser?.geminiAuthuser;
+  if (selector == null) return undefined;
+  if (typeof selector === "number") {
+    if (!Number.isSafeInteger(selector) || selector < 0) {
+      throw new Error(
+        "browser.geminiAuthuser must be an email address or a non-negative integer account slot.",
+      );
+    }
+    return String(selector);
+  }
+  if (typeof selector === "string") return selector.trim() || undefined;
+  throw new Error(
+    "browser.geminiAuthuser must be an email address or a non-negative integer account slot.",
+  );
 }
 
 export function createGeminiWebExecutor(

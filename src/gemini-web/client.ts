@@ -80,7 +80,11 @@ export function buildGeminiAppUrl(authuser?: string | null): string {
 
 /** Resolve Google's account-scoped path after following the authuser redirect. */
 export function resolveGeminiAccountPathPrefix(url: string, authuser?: string | null): string {
-  const pathname = new URL(url).pathname;
+  const parsed = new URL(url);
+  if (parsed.origin !== new URL(GEMINI_APP_URL).origin) {
+    throw new Error("Gemini app navigation did not resolve on gemini.google.com.");
+  }
+  const pathname = parsed.pathname;
   const match = pathname.match(/^\/u\/(\d+)(?:\/|$)/);
   const prefix = match ? `/u/${match[1]}` : "";
   const selector = authuser?.trim();

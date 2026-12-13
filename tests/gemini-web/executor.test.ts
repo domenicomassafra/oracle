@@ -6,7 +6,7 @@ import { setOracleHomeDirOverrideForTest } from "../../src/oracleHome.js";
 
 let testOracleHome: string | null = null;
 
-async function setGeminiAuthuserConfig(authuser: string): Promise<void> {
+async function setGeminiAuthuserConfig(authuser: string | number): Promise<void> {
   if (!testOracleHome) throw new Error("Test Oracle home was not initialized.");
   await writeFile(
     path.join(testOracleHome, "config.json"),
@@ -69,7 +69,9 @@ vi.mock("../../src/gemini-web/client.js", () => ({
   extractGeminiChatId: (raw: string) => (raw.includes("c_abc") ? "c_abc" : undefined),
   runGeminiWebWithFallback,
   buildGeminiAppUrl: (authuser?: string | null) =>
-    authuser ? `https://gemini.google.com/app?authuser=${encodeURIComponent(authuser)}` : "https://gemini.google.com/app",
+    authuser
+      ? `https://gemini.google.com/app?authuser=${encodeURIComponent(authuser)}`
+      : "https://gemini.google.com/app",
   resolveGeminiAccountPathPrefix: (url: string, authuser?: string | null) => {
     const match = new URL(url).pathname.match(/^\/u\/(\d+)(?:\/|$)/);
     const prefix = match ? `/u/${match[1]}` : "";
@@ -511,6 +513,27 @@ describe("gemini-web executor", () => {
       log: () => {},
     });
     expect(runGeminiWebWithFallback).toHaveBeenCalledWith(
+      expect.objectContaining({ authuser: "work@example.com" }),
+    );
+  });
+
+  it("normalizes a numeric Google account slot before passing it to the HTTP client", async () => {
+    await setGeminiAuthuserConfig(1);
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await createGeminiWebExecutor({})({
+      prompt: "hello",
+      model: "gemini-3.1-pro",
+      attachments: [],
+      config: {
+        cookieSync: false,
+        inlineCookies: [
+          { name: "__Secure-1PSID", value: "psid", domain: "google.com", path: "/" },
+          { name: "__Secure-1PSIDTS", value: "psidts", domain: "google.com", path: "/" },
+        ],
+      },
+      log: () => {},
+    });
+    expect(runGeminiWebWithFallback).toHaveBeenCalledWith(
       expect.objectContaining({ authuser: "1" }),
     );
   });
@@ -599,6 +622,41 @@ describe("gemini-web executor", () => {
     expect(client.Page.navigate).toHaveBeenCalledWith({
       url: "https://gemini.google.com/app?authuser=work%40example.com",
     });
+  });
+
+  it("fails closed in Gemini DOM mode when the configured account selector is unresolved", async () => {
+    await setGeminiAuthuserConfig("work@example.com");
+    connectWithNewTab.mockResolvedValueOnce({
+      targetId: "unresolved",
+      client: {
+        Runtime: {
+          enable: vi.fn(async () => undefined),
+          evaluate: vi.fn(async ({ expression }: { expression: string }) => ({
+            result: {
+              value:
+                expression === "location.href"
+                  ? "https://gemini.google.com/app"
+                  : { ready: true, requiresLogin: false },
+            },
+          })),
+        },
+        Page: {
+          enable: vi.fn(async () => undefined),
+          navigate: vi.fn(async () => ({ frameId: "f-1" })),
+        },
+        close: vi.fn(async () => undefined),
+      },
+    });
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await expect(
+      createGeminiWebExecutor({ browserMode: "dom" })({
+        prompt: "hello",
+        model: "gemini-3.1-pro",
+        attachments: [],
+        config: { keepBrowser: false },
+      }),
+    ).rejects.toThrow("Gemini did not resolve the configured account selector.");
+    expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
   });
 
   it("does not retry failed DOM selection over HTTP", async () => {

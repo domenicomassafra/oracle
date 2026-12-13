@@ -75,6 +75,35 @@ describe("gemini-web video", () => {
     expect(decodeURIComponent(reads[0]?.body ?? "")).toContain('\\"c_x\\",10');
   });
 
+  it("prefixes the account-scoped video history RPC and referer", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url === "https://gemini.google.com/app?authuser=work%40example.com") {
+        const response = new Response(JSON.stringify({ SNlM0e: "token" }));
+        Object.defineProperty(response, "url", { value: "https://gemini.google.com/u/1/app" });
+        return response;
+      }
+      if (url.startsWith("https://gemini.google.com/u/1/_/BardChatUi/data/batchexecute?")) {
+        expect(new URL(url).searchParams.get("source-path")).toBe("/u/1/app/x");
+        expect(new Headers(init?.headers).get("referer")).toBe("https://gemini.google.com/u/1/app");
+        return new Response(await readFixture("video-chat-ready.txt"));
+      }
+      throw new Error("Unexpected fetch URL: " + url);
+    });
+
+    await expect(
+      waitForGeminiVideoUrl({
+        cid: "c_x",
+        cookieMap: { a: "b" },
+        authuser: "work@example.com",
+        pollIntervalMs: 1,
+      }),
+    ).resolves.toBe(VIDEO_URL);
+    expect(calls).toHaveLength(2);
+  });
+
   it("fails when Gemini finishes the turn with no video (upsell or refusal)", async () => {
     stubGemini([chatResponse(2, "I can create that video if you upgrade your subscription.")]);
     await expect(
