@@ -18,6 +18,8 @@ export interface GeminiWebRunInput {
   model: GeminiWebModelId;
   allowModelFallback?: boolean;
   cookieMap: Record<string, string>;
+  /** Host-resolved Google account selector for this in-process Gemini web request. */
+  authuser?: string | null;
   chatMetadata?: unknown;
   signal?: AbortSignal;
   /** Gemini tool id for request slot 49, e.g. GEMINI_VIDEO_TOOL. */
@@ -69,6 +71,40 @@ const GEMINI_UPLOAD_MIME_TYPES: Record<string, string> = {
   ".webp": "image/webp",
 };
 
+export function buildGeminiAppUrl(authuser?: string | null): string {
+  const url = new URL(GEMINI_APP_URL);
+  const selector = authuser?.trim();
+  if (selector) url.searchParams.set("authuser", selector);
+  return url.toString();
+}
+
+/** Resolve Google's account-scoped path after following the authuser redirect. */
+export function resolveGeminiAccountPathPrefix(url: string, authuser?: string | null): string {
+  const pathname = new URL(url).pathname;
+  const match = pathname.match(/^\/u\/(\d+)(?:\/|$)/);
+  const prefix = match ? `/u/${match[1]}` : "";
+  const selector = authuser?.trim();
+  if (selector) {
+    if (!prefix) {
+      throw new Error("Gemini did not resolve the configured account selector.");
+    }
+    if (/^\d+$/.test(selector) && prefix !== `/u/${selector}`) {
+      throw new Error("Gemini resolved a different account than the configured authuser selector.");
+    }
+  }
+  return prefix;
+}
+
+function withGeminiAccountPathPrefix(url: string, accountPathPrefix: string): string {
+  const parsed = new URL(url);
+  parsed.pathname = `${accountPathPrefix}${parsed.pathname}`;
+  return parsed.toString();
+}
+
+function geminiAppReferer(accountPathPrefix: string): string {
+  return `https://gemini.google.com${accountPathPrefix}/app`;
+}
+
 /**
  * Resolve the MIME type Gemini should be told an upload carries.
  *
@@ -112,9 +148,11 @@ function buildCookieHeader(cookieMap: Record<string, string>): string {
 export async function fetchGeminiAccessToken(
   cookieMap: Record<string, string>,
   signal?: AbortSignal,
-): Promise<string> {
+  authuser?: string | null,
+): Promise<{ accessToken: string; accountPathPrefix: string }> {
   const cookieHeader = buildCookieHeader(cookieMap);
-  const res = await fetchGeminiWebResource(GEMINI_APP_URL, {
+  const appUrl = buildGeminiAppUrl(authuser);
+  const res = await fetchGeminiWebResource(appUrl, {
     redirect: "follow",
     signal,
     headers: {
@@ -122,12 +160,13 @@ export async function fetchGeminiAccessToken(
       "user-agent": USER_AGENT,
     },
   });
+  const accountPathPrefix = resolveGeminiAccountPathPrefix(res.url || appUrl, authuser);
   const html = await res.text();
 
   const tokens = ["SNlM0e", "thykhd"] as const;
   for (const key of tokens) {
     const match = html.match(new RegExp(`"${key}":"(.*?)"`));
-    if (match?.[1]) return match[1];
+    if (match?.[1]) return { accessToken: match[1], accountPathPrefix };
   }
   throw new Error(
     "Unable to locate Gemini access token on gemini.google.com/app (missing SNlM0e/thykhd).",
@@ -423,7 +462,11 @@ export function isGeminiModelUnavailable(errorCode: number | undefined): boolean
 
 export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<GeminiWebRunOutput> {
   const cookieHeader = buildCookieHeader(input.cookieMap);
-  const at = await fetchGeminiAccessToken(input.cookieMap, input.signal);
+  const { accessToken: at, accountPathPrefix } = await fetchGeminiAccessToken(
+    input.cookieMap,
+    input.signal,
+    input.authuser,
+  );
 
   const uploaded: Array<{ id: string; name: string; mimeType: string }> = [];
   for (const file of input.files ?? []) {
@@ -446,24 +489,27 @@ export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<Gemini
   params.set("at", at);
   params.set("f.req", fReq);
 
-  const res = await fetchGeminiWebResource(GEMINI_STREAM_GENERATE_URL, {
-    method: "POST",
-    redirect: "follow",
-    signal: input.signal,
-    headers: {
-      "content-type": "application/x-www-form-urlencoded;charset=utf-8",
-      origin: "https://gemini.google.com",
-      referer: "https://gemini.google.com/",
-      "x-same-domain": "1",
-      "user-agent": USER_AGENT,
-      cookie: cookieHeader,
-      [MODEL_HEADER_NAME]: buildGeminiWebModelHeader(input.model),
-      "x-goog-ext-73010989-jspb": "[0]",
-      "x-goog-ext-73010990-jspb": "[0]",
-      "x-goog-ext-525005358-jspb": JSON.stringify([requestId, 1]),
+  const res = await fetchGeminiWebResource(
+    withGeminiAccountPathPrefix(GEMINI_STREAM_GENERATE_URL, accountPathPrefix),
+    {
+      method: "POST",
+      redirect: "follow",
+      signal: input.signal,
+      headers: {
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        origin: "https://gemini.google.com",
+        referer: geminiAppReferer(accountPathPrefix),
+        "x-same-domain": "1",
+        "user-agent": USER_AGENT,
+        cookie: cookieHeader,
+        [MODEL_HEADER_NAME]: buildGeminiWebModelHeader(input.model),
+        "x-goog-ext-73010989-jspb": "[0]",
+        "x-goog-ext-73010990-jspb": "[0]",
+        "x-goog-ext-525005358-jspb": JSON.stringify([requestId, 1]),
+      },
+      body: params.toString(),
     },
-    body: params.toString(),
-  });
+  );
 
   const rawResponseText = await res.text();
   if (!res.ok) {
@@ -610,11 +656,12 @@ async function readGeminiChatLatestTurn(
   cid: string,
   at: string,
   cookieMap: Record<string, string>,
+  accountPathPrefix: string,
   signal?: AbortSignal,
 ): Promise<string> {
   const params = new URLSearchParams({
     rpcids: "hNvQHb",
-    "source-path": `/app/${cid.replace(/^c_/, "")}`,
+    "source-path": `${accountPathPrefix}/app/${cid.replace(/^c_/, "")}`,
     hl: "en",
     rt: "c",
   });
@@ -623,20 +670,23 @@ async function readGeminiChatLatestTurn(
     at,
     "f.req": JSON.stringify([[["hNvQHb", payload, null, "generic"]]]),
   });
-  const res = await fetchGeminiWebResource(`${GEMINI_BATCH_EXECUTE_URL}?${params}`, {
-    method: "POST",
-    redirect: "follow",
-    signal,
-    headers: {
-      "content-type": "application/x-www-form-urlencoded;charset=utf-8",
-      origin: "https://gemini.google.com",
-      referer: "https://gemini.google.com/",
-      "x-same-domain": "1",
-      "user-agent": USER_AGENT,
-      cookie: buildCookieHeader(cookieMap),
+  const res = await fetchGeminiWebResource(
+    `${withGeminiAccountPathPrefix(GEMINI_BATCH_EXECUTE_URL, accountPathPrefix)}?${params}`,
+    {
+      method: "POST",
+      redirect: "follow",
+      signal,
+      headers: {
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        origin: "https://gemini.google.com",
+        referer: geminiAppReferer(accountPathPrefix),
+        "x-same-domain": "1",
+        "user-agent": USER_AGENT,
+        cookie: buildCookieHeader(cookieMap),
+      },
+      body: body.toString(),
     },
-    body: body.toString(),
-  });
+  );
   const text = await res.text();
   if (!res.ok) throw new Error(`Gemini chat read failed: ${res.status} ${res.statusText}`);
   return text;
@@ -650,16 +700,27 @@ async function readGeminiChatLatestTurn(
 export async function waitForGeminiVideoUrl(input: {
   cid: string;
   cookieMap: Record<string, string>;
+  authuser?: string | null;
   signal?: AbortSignal;
   pollIntervalMs?: number;
   log?: (message: string) => void;
 }): Promise<string> {
-  const at = await fetchGeminiAccessToken(input.cookieMap, input.signal);
+  const { accessToken: at, accountPathPrefix } = await fetchGeminiAccessToken(
+    input.cookieMap,
+    input.signal,
+    input.authuser,
+  );
   let lastText = "";
   for (;;) {
     input.signal?.throwIfAborted();
     const state = parseGeminiChatVideoState(
-      await readGeminiChatLatestTurn(input.cid, at, input.cookieMap, input.signal),
+      await readGeminiChatLatestTurn(
+        input.cid,
+        at,
+        input.cookieMap,
+        accountPathPrefix,
+        input.signal,
+      ),
     );
     if (state.videoUrl) return state.videoUrl;
     lastText = state.text || lastText;

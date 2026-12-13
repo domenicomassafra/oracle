@@ -6,14 +6,17 @@ import type {
   CookieParam,
 } from "../browser/types.js";
 import { getCookies } from "@steipete/sweet-cookie";
+import { loadUserConfig } from "../config.js";
 import { runProviderDomFlow } from "../browser/providerDomFlow.js";
 import { delay } from "../browser/utils.js";
 import {
   downloadGeminiVideo,
+  buildGeminiAppUrl,
   extractGeminiChatId,
   GEMINI_VIDEO_TOOL,
   runGeminiWebOnce,
   runGeminiWebWithFallback,
+  resolveGeminiAccountPathPrefix,
   saveFirstGeminiImageFromOutput,
   waitForGeminiVideoUrl,
 } from "./client.js";
@@ -120,6 +123,7 @@ const GEMINI_CDP_COOKIE_URLS = [
 
 async function loadGeminiCookiesFromCDP(
   browserConfig: BrowserRunOptions["config"],
+  authuser: string | undefined,
   log?: BrowserLogger,
 ): Promise<GeminiCookieLoadResult> {
   const session = await openGeminiBrowserSession({
@@ -130,13 +134,24 @@ async function loadGeminiCookiesFromCDP(
   });
   try {
     const client = session.client;
-    const { Network, Page } = client;
+    const { Network, Page, Runtime } = client;
     await Network.enable({});
     await Page.enable();
 
-    log?.("[gemini-web] Navigating to gemini.google.com for sign-in/cookie capture...");
-    await Page.navigate({ url: "https://gemini.google.com" });
+    log?.("[gemini-web] Navigating to the configured Gemini account for sign-in/cookie capture...");
+    await Page.navigate({ url: buildGeminiAppUrl(authuser) });
     await delay(2_000);
+    if (authuser) {
+      if (!Runtime || typeof Runtime.enable !== "function" || typeof Runtime.evaluate !== "function") {
+        throw new Error("Chrome Runtime domain unavailable to verify the configured Gemini account.");
+      }
+      await Runtime.enable();
+      const { result } = await Runtime.evaluate({ expression: "location.href", returnByValue: true });
+      if (typeof result?.value !== "string") {
+        throw new Error("Gemini did not expose its resolved account URL.");
+      }
+      resolveGeminiAccountPathPrefix(result.value, authuser);
+    }
 
     const pollTimeoutMs = 5 * 60_000;
     const pollIntervalMs = 2_000;
@@ -174,6 +189,7 @@ async function runGeminiThinkingViaBrowser(
   prompt: string,
   thinkingMode: "deep-think" | "extended-thinking",
   browserConfig: BrowserRunOptions["config"],
+  authuser: string | undefined,
   log?: BrowserLogger,
 ): Promise<{ text: string; thoughts: string | null }> {
   const session = await openGeminiBrowserSession({
@@ -204,8 +220,13 @@ async function runGeminiThinkingViaBrowser(
     };
 
     log?.("[gemini-web] Navigating to gemini.google.com...");
-    await Page.navigate({ url: "https://gemini.google.com/app" });
+    await Page.navigate({ url: buildGeminiAppUrl(authuser) });
     await delay(3_000);
+    if (authuser) {
+      const currentUrl = await evaluate<string>("location.href");
+      if (!currentUrl) throw new Error("Gemini did not expose its resolved account URL.");
+      resolveGeminiAccountPathPrefix(currentUrl, authuser);
+    }
 
     const domResult = await runProviderDomFlow(geminiThinkingDomProvider, {
       prompt,
@@ -310,6 +331,7 @@ function formatGeminiCookieError(warnings: string[]): string {
 
 async function loadGeminiCookies(
   browserConfig: BrowserRunOptions["config"],
+  authuser: string | undefined,
   log?: BrowserLogger,
   options?: { preferManualNoKeychain?: boolean },
 ): Promise<GeminiCookieLoadResult> {
@@ -325,7 +347,7 @@ async function loadGeminiCookies(
     ) || Boolean(options?.preferManualNoKeychain);
   if (manualNoKeychain) {
     log?.("[gemini-web] Using manual-login cookie extraction path (no keychain cookie read).");
-    const cdpResult = await loadGeminiCookiesFromCDP(browserConfig, log);
+    const cdpResult = await loadGeminiCookiesFromCDP(browserConfig, authuser, log);
     return {
       cookieMap: { ...cdpResult.cookieMap, ...inlineResult.cookieMap },
       warnings: [...inlineResult.warnings, ...cdpResult.warnings],
@@ -344,6 +366,14 @@ async function loadGeminiCookies(
   };
 }
 
+async function resolveGeminiAuthuser(): Promise<string | undefined> {
+  // Keep the raw Google account selector on the host. It must never enter
+  // BrowserSessionConfig, remote payloads, or persisted session metadata.
+  const { config } = await loadUserConfig({ includeProject: false });
+  const selector = config.browser?.geminiAuthuser?.trim();
+  return selector || undefined;
+}
+
 export function createGeminiWebExecutor(
   geminiOptions: GeminiWebOptions,
 ): (runOptions: BrowserRunOptions) => Promise<BrowserRunResult> {
@@ -358,6 +388,7 @@ export function createGeminiWebExecutor(
       log,
       { allowFallback: geminiOptions.browserMode !== "dom" },
     );
+    const geminiAuthuser = await resolveGeminiAuthuser();
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
     const editImagePath = resolveInvocationPath(geminiOptions.editImage);
     const generateVideoPath = resolveInvocationPath(geminiOptions.generateVideo);
@@ -397,6 +428,7 @@ export function createGeminiWebExecutor(
           prompt,
           thinkingMode,
           runOptions.config,
+          geminiAuthuser,
           log,
         );
         const tookMs = Date.now() - startTime;
@@ -420,7 +452,7 @@ export function createGeminiWebExecutor(
       execute: async () => {
         runOptions.signal?.throwIfAborted();
         const useNoKeychainPath = Boolean(runOptions.config?.manualLogin);
-        const cookieResult = await loadGeminiCookies(runOptions.config, log, {
+        const cookieResult = await loadGeminiCookies(runOptions.config, geminiAuthuser, log, {
           preferManualNoKeychain: useNoKeychainPath,
         });
         if (!hasRequiredGeminiCookies(cookieResult.cookieMap)) {
@@ -459,6 +491,7 @@ export function createGeminiWebExecutor(
               files: [editImagePath],
               model,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               chatMetadata: null,
               signal: deliverySignal,
               allowModelFallback: geminiOptions.allowModelFallback,
@@ -469,6 +502,7 @@ export function createGeminiWebExecutor(
               files: attachmentPaths,
               model,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               chatMetadata: intro.metadata,
               signal: deliverySignal,
               allowModelFallback: geminiOptions.allowModelFallback,
@@ -503,6 +537,7 @@ export function createGeminiWebExecutor(
               files: attachmentPaths,
               model,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               chatMetadata: null,
               signal: deliverySignal,
               tool: GEMINI_VIDEO_TOOL,
@@ -522,6 +557,7 @@ export function createGeminiWebExecutor(
             const videoUrl = await waitForGeminiVideoUrl({
               cid,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               signal: deliverySignal,
               log,
             });
@@ -543,6 +579,7 @@ export function createGeminiWebExecutor(
               files: attachmentPaths,
               model,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               chatMetadata: null,
               signal: deliverySignal,
               allowModelFallback: geminiOptions.allowModelFallback,
@@ -574,6 +611,7 @@ export function createGeminiWebExecutor(
               files: attachmentPaths,
               model,
               cookieMap: cookieResult.cookieMap,
+              authuser: geminiAuthuser,
               chatMetadata: null,
               signal: deliverySignal,
               allowModelFallback: geminiOptions.allowModelFallback,

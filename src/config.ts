@@ -26,6 +26,8 @@ export interface BrowserConfigDefaults {
   chromeCookiePath?: string | null;
   attachRunning?: boolean;
   chatgptUrl?: string | null;
+  /** Host-local Google account selector for Gemini web; never copied to browser session metadata. */
+  geminiAuthuser?: string | null;
   url?: string;
   /** Delegate browser automation to a remote `oracle serve` instance (host:port). */
   remoteHost?: string | null;
