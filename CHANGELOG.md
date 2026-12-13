@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.2 - 2026-12-14
+
+**Highlights:** Fail closed on unconfirmed ChatGPT effort under strict model strategy and honor `--no-gemini-fallback` for unknown Gemini web names.
+
+- Browser: `--browser-model-strategy strict` now refuses submission when any requested `--browser-thinking-time` tier cannot be confirmed, not only Pro tiers; `select` keeps the previous best-effort behavior.
+- Gemini web: `--no-gemini-fallback` now rejects unknown Gemini model names before any browser or HTTP activity instead of mapping them to the default Pro model.
+
 ## 0.26.1 - 2026-12-10
 
 **Highlights:** Keep the upstream 0.26.0 model catalog and add Claude/Grok browser routing, isolated account pools, and Gemini Veo video generation.
