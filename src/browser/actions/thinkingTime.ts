@@ -126,6 +126,7 @@ export async function ensureThinkingTime(
   level: ThinkingTimeLevel,
   logger: BrowserLogger,
   desiredModel?: string | null,
+  options: { strict?: boolean } = {},
 ): Promise<BrowserThinkingSelectionEvidence> {
   const result = await evaluateThinkingTimeSelection(Runtime, level, desiredModel);
   const capitalizedLevel = level.charAt(0).toUpperCase() + level.slice(1);
@@ -138,6 +139,12 @@ export async function ensureThinkingTime(
     level === "pro" ||
     level === "max" ||
     ((targetModelKind === "pro" || observedModelKind === "pro") && level === "extended");
+  // --browser-model-strategy strict extends fail-closed to every requested tier.
+  const failClosed = strictProEffort || options.strict === true;
+  const failTarget =
+    level === "max"
+      ? "Max"
+      : confirmedThinkingTarget(level, capitalizedLevel, targetModelKind, observedModelKind);
   const evidence = (
     status: BrowserThinkingSelectionStatus,
     resolvedLabel: string | null,
@@ -146,7 +153,7 @@ export async function ensureThinkingTime(
     status,
     resolvedLabel,
     verified: status === "already-selected" || status === "switched",
-    strictFailClosed: strictProEffort,
+    strictFailClosed: failClosed,
     targetModelKind: targetModelKind ?? null,
     observedModelKind: observedModelKind ?? null,
     source: "chatgpt-thinking-picker",
@@ -163,13 +170,13 @@ export async function ensureThinkingTime(
     case "option-disabled": {
       await logDomFailure(Runtime, logger, "thinking-option-disabled");
       logPickerDiagnostic(result, logger);
-      if (strictProEffort) {
+      if (failClosed) {
         throw new ThinkingTierUnavailableError(
           level,
           capitalizedLevel,
           result.label ?? null,
           result.notice ?? null,
-          confirmedThinkingTarget(level, capitalizedLevel, targetModelKind, observedModelKind),
+          failTarget,
         );
       }
       // A non-strict caller goes on to submit, so this log must not borrow the
@@ -201,9 +208,8 @@ export async function ensureThinkingTime(
           `${message}; the slider stayed on Pro, refusing to submit on Pro.`,
         );
       }
-      if (strictProEffort) {
-        const target = level === "max" ? "Max" : level === "pro" ? "Pro" : "Pro Extended";
-        throw new Error(`${message}; refusing to submit without confirmed ${target}.`);
+      if (failClosed) {
+        throw new Error(`${message}; refusing to submit without confirmed ${failTarget}.`);
       }
       // "selection-unverified" is the one status here that already dispatched a
       // click, so the effort may or may not have moved. Every other status left
@@ -218,10 +224,9 @@ export async function ensureThinkingTime(
     default: {
       await logDomFailure(Runtime, logger, "thinking-time-unknown");
       logPickerDiagnostic(result, logger);
-      if (strictProEffort) {
-        const target = level === "max" ? "Max" : level === "pro" ? "Pro" : "Pro Extended";
+      if (failClosed) {
         throw new Error(
-          `Thinking time: unknown outcome selecting ${capitalizedLevel}; refusing to submit without confirmed ${target}.`,
+          `Thinking time: unknown outcome selecting ${capitalizedLevel}; refusing to submit without confirmed ${failTarget}.`,
         );
       }
       logger(

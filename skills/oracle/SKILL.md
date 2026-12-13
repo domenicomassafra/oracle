@@ -66,11 +66,13 @@ oracle --engine browser --browser-manual-login --model gpt-6-pro \
 GPT-6 and Pro are independently verified in the browser. An observed picker
 selection does not prove backend execution identity; retain run receipts.
 
-## Local fork CLI v0.26.1
+## Local fork CLI
 
-Use the `oracle` executable installed from this checkout. The fork-only browser
-providers and account-pool routing are not in the upstream npm package. Verify
-the installed version and model picker before a live request:
+Use the `oracle` executable installed from the owner fork
+(`domenicomassafra/oracle`, pinned by revision in the dotfiles installer). The
+fork-only browser providers and account-pool routing are not in the upstream
+npm package. Verify the installed version and model picker before a live
+request:
 
 ```bash
 oracle --version
@@ -80,6 +82,22 @@ oracle --dry-run summary -p "<task>" --file "src/**"
 
 The API default is GPT-6.2 Astra (`gpt-6.2-astra`); the browser Pro target is
 `gpt-6-pro`. Never treat an older GPT-5.x fallback as GPT-6.
+
+## Delegated runs (web chat as a worker)
+
+When a ChatGPT or Gemini web chat does work for you (for example through the
+owner's Computer MCP connector), model and effort must be proven, not assumed:
+
+- ChatGPT: pass `--browser-model-strategy strict` with an explicit
+  `--model` and `--browser-thinking-time`; Oracle refuses to submit if the
+  picker cannot confirm both. Check `oracle status <id>` for the evidence.
+- Gemini web: pass `--no-gemini-fallback`; unknown or unavailable names fail
+  instead of silently becoming the default Pro model. Gemini web selection is
+  still recorded as `verified: false`.
+- The chat's tool calls are claims until checked: ask for a value only the
+  tool can know (file hash, nonce) and compare it with your own command and
+  the tool server's local call log.
+- Oracle stays a transport. Do not build a second orchestrator around it.
 
 ## Image-generation requests
 
@@ -106,8 +124,7 @@ which uses an account with the `video` capability when `accountPool` is set.
   `--edit-image <source> --output <output>`.
 - **Saved file:** Gemini serves JPEG even for a `.png` request. Since 0.24.1
   Oracle renames the file to its real format (`a.png` becomes `a.jpg`) and
-  prints the final path after "Saved to:"; use that path. This remains in
-  version 0.26.1. Observed 6 Dec 2026:
+  prints the final path after "Saved to:"; use that path. Observed 6 Dec 2026:
   Gemini 16:9 gives 1376x768 in about 30 s, ChatGPT (GPT-6) gives 1672x941 PNG
   in about 2 min.
 - **Gemini aspect ratios:** `--aspect` supports `1:1`, `3:4`, `4:3` and
@@ -149,7 +166,7 @@ which uses an account with the `video` capability when `accountPool` is set.
   with guessed endpoints or a session token taken from the page. Router first:
   for images open the `media` router and `image-production` before this skill.
 - **Image-only ChatGPT replies:** Oracle 0.23.0+ recognizes assistant image
-  turns that expose only `data-conversation-role`; the current 0.26.1 build
+  turns that expose only `data-conversation-role`; the 0.26.x builds
   retains this behavior so `--generate-image` can save these replies.
 - **Video:** `--generate-video out.mp4` generates a Veo clip through Gemini
   web (Gemini browser mode, local run only, not `--remote-host`): about 10 s,

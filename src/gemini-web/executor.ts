@@ -407,7 +407,10 @@ export function createGeminiWebExecutor(
     const model: GeminiWebModelId = resolveGeminiWebModel(
       runOptions.model ?? runOptions.config?.desiredModel,
       log,
-      { allowFallback: geminiOptions.browserMode !== "dom" },
+      {
+        allowFallback:
+          geminiOptions.browserMode !== "dom" && geminiOptions.allowModelFallback !== false,
+      },
     );
     const geminiAuthuser = await resolveGeminiAuthuser();
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
