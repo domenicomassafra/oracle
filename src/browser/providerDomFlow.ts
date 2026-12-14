@@ -10,6 +10,8 @@ export interface ProviderDomFlowContext {
   state?: Record<string, unknown>;
   /** Trusted text insertion (e.g. CDP Input.insertText) into the focused element. */
   insertText?: (text: string) => Promise<void>;
+  /** Real key events per character (e.g. CDP Input.dispatchKeyEvent); triggers @mention menus. */
+  typeKeys?: (text: string) => Promise<void>;
 }
 
 export interface ProviderDomResponse {

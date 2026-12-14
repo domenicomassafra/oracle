@@ -64,8 +64,13 @@ function appPage(
     },
   };
   const inserted: string[] = [];
+  // Like the real page: only key events open the @mention menu, insertText does not.
   const insertText = vi.fn(async (text: string) => {
     inserted.push(text);
+    editor.textContent += text;
+  });
+  const typeKeys = vi.fn(async (text: string) => {
+    inserted.push(`keys:${text}`);
     editor.textContent += text;
     if (text.startsWith("@")) menuOpen = true;
   });
@@ -73,6 +78,7 @@ function appPage(
     prompt: "list my files",
     delay: async () => {},
     insertText,
+    typeKeys,
     state: { apps: ["Computer MCP"] } as Record<string, unknown>,
     evaluate: async <T>(expression: string) => run<T>(document, expression),
   };
@@ -83,7 +89,7 @@ describe("Gemini app mentions", () => {
   it("inserts the app chip before the prompt", async () => {
     const { ctx, editor, items, inserted } = appPage(["Computer MCP", "Google Drive"]);
     await geminiThinkingDomProvider.typePrompt(ctx);
-    expect(inserted).toEqual(["@Computer", " list my files"]);
+    expect(inserted).toEqual(["keys:@Computer", " list my files"]);
     expect(items[0]?.clicked).toBe(1);
     expect(items[1]?.clicked).toBe(0);
     expect(editor.textContent).toBe("\uFEFFComputer MCP\uFEFF list my files");
@@ -94,13 +100,13 @@ describe("Gemini app mentions", () => {
     (items[0] as FakeNode & { innerText?: string }).innerText = "extension\nComputer MCP";
     await geminiThinkingDomProvider.typePrompt(ctx);
     expect(items[0]?.clicked).toBe(1);
-    expect(inserted).toEqual(["@Computer", " list my files"]);
+    expect(inserted).toEqual(["keys:@Computer", " list my files"]);
   });
 
   it("lists only visible rows when the app never appears", async () => {
     const { ctx } = appPage([], {});
     await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow(
-      /missing after 10 s; visible: none; editor: "@computer"/,
+      /missing after 10 s; visible: none; editor: "@Computer"/,
     );
   });
 
@@ -110,7 +116,7 @@ describe("Gemini app mentions", () => {
       'does not offer exactly "Computer MCP"',
     );
     expect(items[0]?.clicked).toBe(0);
-    expect(inserted).toEqual(["@Computer"]);
+    expect(inserted).toEqual(["keys:@Computer"]);
   });
 
   it("refuses when the chip does not appear", async () => {
@@ -118,7 +124,7 @@ describe("Gemini app mentions", () => {
     await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow(
       'Gemini app "Computer MCP" did not appear as a chip',
     );
-    expect(inserted).toEqual(["@Computer"]);
+    expect(inserted).toEqual(["keys:@Computer"]);
   });
 });
 
@@ -168,6 +174,15 @@ function consentPage(rounds: number) {
     }),
   };
 }
+
+describe("Gemini app mentions without key events", () => {
+  it("refuses when only insertText is available", async () => {
+    const { ctx } = appPage(["Computer MCP"]);
+    await expect(
+      geminiThinkingDomProvider.typePrompt({ ...ctx, typeKeys: undefined }),
+    ).rejects.toThrow("need trusted keyboard input");
+  });
+});
 
 describe("Gemini app tool consent", () => {
   it("clicks only Allow once for each request and counts approvals", async () => {

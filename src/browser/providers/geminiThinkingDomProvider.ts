@@ -454,6 +454,7 @@ async function typePromptWithApps(
   ctx: ProviderDomFlowContext,
   apps: string[],
   insertText: (text: string) => Promise<void>,
+  typeKeys: (text: string) => Promise<void>,
 ): Promise<void> {
   const inputSelector = asSelectorLiteral(GEMINI_THINKING_SELECTORS.input);
   const editorText = `(() => {
@@ -467,7 +468,8 @@ async function typePromptWithApps(
     if (focused !== "focused") {
       throw new Error(`Failed to type Gemini prompt (status=${focused ?? "unknown"}).`);
     }
-    await insertText(`@${app.split(/\s+/)[0]}`);
+    // The mention menu reacts to key events only, not to Input.insertText. Keep the name's case.
+    await typeKeys(`@${app.split(/\s+/)[0]}`);
     const pickExpression = `(() => {
       const normalize = (value) => (value || '').replace(/[\\uFEFF\\s]+/g, ' ').trim().toLowerCase();
       // Closed menus (e.g. "Upload & tools") keep their rows in the DOM: count only rows really shown.
@@ -497,7 +499,7 @@ async function typePromptWithApps(
       return JSON.stringify({
         status: matches.length > 1 ? 'ambiguous' : 'missing',
         offered: items.map((item) => labels(item)[0]).slice(0, 10),
-        editor: normalize(editor ? editor.textContent : '').slice(0, 60),
+        editor: (editor ? editor.textContent || '' : '').replace(/[\\uFEFF\\s]+/g, ' ').trim().slice(0, 60),
       });
     })()`;
     const raw = await pollEvaluate<string>(
@@ -545,10 +547,10 @@ async function typePrompt(ctx: ProviderDomFlowContext): Promise<void> {
   const inputSelector = asSelectorLiteral(GEMINI_THINKING_SELECTORS.input);
   const apps = ((ctx.state as GeminiDomProviderState | undefined)?.apps ?? []).filter(Boolean);
   if (apps.length > 0) {
-    if (!ctx.insertText) {
-      throw new Error("Gemini app mentions need trusted text insertion (CDP Input domain).");
+    if (!ctx.insertText || !ctx.typeKeys) {
+      throw new Error("Gemini app mentions need trusted keyboard input (CDP Input domain).");
     }
-    await typePromptWithApps(ctx, apps, ctx.insertText);
+    await typePromptWithApps(ctx, apps, ctx.insertText, ctx.typeKeys);
     return;
   }
   if (ctx.insertText) {

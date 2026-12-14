@@ -284,7 +284,25 @@ async function runGeminiThinkingViaBrowser(
     const insertText = async (text: string): Promise<void> => {
       await Input.insertText({ text });
     };
-    const flowContext = { prompt, evaluate, delay, log, state, insertText };
+    // Key events character by character: Gemini opens the @mention menu only for real keys.
+    const typeKeys = async (text: string): Promise<void> => {
+      if (typeof Input.dispatchKeyEvent !== "function") {
+        throw new Error(
+          "Chrome Input.dispatchKeyEvent is unavailable; cannot mention Gemini apps.",
+        );
+      }
+      for (const char of text) {
+        await Input.dispatchKeyEvent({
+          type: "keyDown",
+          key: char,
+          text: char,
+          unmodifiedText: char,
+        });
+        await Input.dispatchKeyEvent({ type: "keyUp", key: char });
+        await delay(40);
+      }
+    };
+    const flowContext = { prompt, evaluate, delay, log, state, insertText, typeKeys };
     const domResult = await runProviderDomFlow(geminiThinkingDomProvider, flowContext);
 
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
