@@ -1,0 +1,310 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  resolveClaudeEffort,
+  resolveProviderWebTarget,
+  selectClaudeModel,
+  selectGrokMode,
+  type PickerDriver,
+} from "../../src/provider-web/executor.js";
+
+// Minimal fake of the Claude/Grok pickers: production page functions run against it.
+class PickerNode {
+  clicked = 0;
+  constructor(
+    readonly role: string | null,
+    private readonly text: () => string,
+    private readonly attrs: () => Record<string, string | null>,
+    private readonly onClick: () => void = () => {},
+  ) {}
+  get textContent() {
+    return this.text();
+  }
+  getAttribute(name: string) {
+    if (name === "role") return this.role;
+    return this.attrs()[name] ?? null;
+  }
+  hasAttribute(name: string) {
+    return this.getAttribute(name) !== null;
+  }
+  click() {
+    this.clicked += 1;
+    this.onClick();
+  }
+}
+
+function installDocument(button: PickerNode, items: () => PickerNode[]) {
+  const globals = globalThis as Record<string, unknown>;
+  globals.HTMLElement = PickerNode;
+  globals.document = {
+    querySelectorAll: (selector: string) => {
+      if (selector === "button") return [button];
+      const roles = [...selector.matchAll(/role="([^"]+)"/g)].map((match) => match[1]);
+      return items().filter((item) => item.role && roles.includes(item.role));
+    },
+  };
+}
+
+afterEach(() => {
+  const globals = globalThis as Record<string, unknown>;
+  delete globals.document;
+  delete globals.HTMLElement;
+});
+
+function driverFor(page: { menuOpen: boolean; submenuOpen: boolean }) {
+  const evaluated: string[] = [];
+  const driver: PickerDriver = {
+    evaluate: async (fn, arg) => {
+      evaluated.push(fn.name);
+      return fn(arg);
+    },
+    pressEscape: async () => {
+      page.menuOpen = false;
+      page.submenuOpen = false;
+    },
+    sleep: async () => {},
+  };
+  return { driver, evaluated };
+}
+
+const EFFORT_LABELS = { low: "Basso", medium: "Medio", high: "Alto", extra: "Extra", max: "Max" };
+
+function claudePage(
+  options: {
+    noOpus?: boolean;
+    noEffortMenu?: boolean;
+    ignoreEffortClick?: boolean;
+    closeOnModelClick?: boolean;
+  } = {},
+) {
+  const page = {
+    model: "Sonnet 5.5",
+    effort: "high" as keyof typeof EFFORT_LABELS,
+    menuOpen: false,
+    submenuOpen: false,
+  };
+  const button = new PickerNode(
+    null,
+    () => "",
+    () => ({
+      "aria-label": `Modello: ${page.model} ${EFFORT_LABELS[page.effort]}`,
+      "aria-expanded": String(page.menuOpen),
+    }),
+    () => {
+      page.menuOpen = !page.menuOpen;
+      page.submenuOpen = false;
+    },
+  );
+  const modelRow = (name: string, description: string) =>
+    new PickerNode(
+      "menuitemradio",
+      () => `${name} ${description}`,
+      () => ({ "aria-checked": String(page.model === name) }),
+      () => {
+        page.model = name;
+        if (options.closeOnModelClick) page.menuOpen = false;
+      },
+    );
+  const fable = new PickerNode(
+    "menuitem",
+    () => "Fable 5.2 Richiede crediti di utilizzo Acquista crediti",
+    () => ({}),
+  );
+  const models = [
+    fable,
+    ...(options.noOpus ? [] : [modelRow("Opus 5.5", "Per lavori complessi e attività quotidiane")]),
+    modelRow("Sonnet 5.5", "Più efficiente per le attività quotidiane"),
+    modelRow("Haiku 5.5", "Più veloce per risposte rapide"),
+  ];
+  const effortMenu = new PickerNode(
+    "menuitem",
+    () => `Impegno ${EFFORT_LABELS[page.effort]}`,
+    () => ({ "aria-haspopup": "menu" }),
+    () => {
+      page.submenuOpen = true;
+    },
+  );
+  const effortRow = (effort: keyof typeof EFFORT_LABELS, text: string) =>
+    new PickerNode(
+      "menuitemradio",
+      () => text,
+      () => ({ "aria-checked": String(page.effort === effort) }),
+      () => {
+        if (!options.ignoreEffortClick) page.effort = effort;
+        page.menuOpen = false;
+        page.submenuOpen = false;
+      },
+    );
+  const efforts = [
+    effortRow("low", "Basso"),
+    effortRow("medium", "Medio Consigliato"),
+    effortRow("high", "Alto"),
+    effortRow("extra", "Extra"),
+    effortRow("max", "Max Utilizzo 5× o superiore"),
+  ];
+  installDocument(button, () =>
+    page.menuOpen
+      ? [
+          ...models,
+          ...(options.noEffortMenu ? [] : [effortMenu]),
+          ...(page.submenuOpen ? efforts : []),
+        ]
+      : [],
+  );
+  return { page, fable, ...driverFor(page) };
+}
+
+describe("Claude web picker", () => {
+  it("selects model and effort and verifies both from the page", async () => {
+    const { page, driver } = claudePage({ closeOnModelClick: true });
+    const selection = await selectClaudeModel(driver, {
+      label: "Opus 5.5",
+      effort: "extra",
+      strict: true,
+    });
+    expect(page).toMatchObject({ model: "Opus 5.5", effort: "extra", menuOpen: false });
+    expect(selection).toMatchObject({
+      buttonLabel: "Opus 5.5 Extra",
+      modelStatus: "switched",
+      effortLabel: "Extra",
+      effortStatus: "switched",
+      effortVerified: true,
+    });
+  });
+
+  it("keeps and records the current effort when none is requested", async () => {
+    const { page, driver } = claudePage();
+    const selection = await selectClaudeModel(driver, {
+      label: "Sonnet 5.5",
+      effort: null,
+      strict: true,
+    });
+    expect(page.effort).toBe("high");
+    expect(selection).toMatchObject({
+      modelStatus: "already-selected",
+      effortLabel: "Alto",
+      effortStatus: null,
+      effortVerified: false,
+    });
+  });
+
+  it("refuses the paid Fable row without clicking it", async () => {
+    const { fable, driver } = claudePage();
+    await expect(
+      selectClaudeModel(driver, { label: "Fable 5.2", effort: null, strict: false }),
+    ).rejects.toThrow("requires paid usage credits");
+    expect(fable.clicked).toBe(0);
+  });
+
+  it("refuses a model the account does not offer", async () => {
+    const { driver } = claudePage({ noOpus: true });
+    await expect(
+      selectClaudeModel(driver, { label: "Opus 5.5", effort: null, strict: false }),
+    ).rejects.toThrow("is not offered by this account");
+  });
+
+  it("refuses under strict when the effort menu is missing", async () => {
+    const { driver } = claudePage({ noEffortMenu: true });
+    await expect(
+      selectClaudeModel(driver, { label: "Opus 5.5", effort: "low", strict: true }),
+    ).rejects.toThrow("refusing to submit under strict");
+  });
+
+  it("refuses under strict when the effort does not read back", async () => {
+    const { driver } = claudePage({ ignoreEffortClick: true });
+    await expect(
+      selectClaudeModel(driver, { label: "Opus 5.5", effort: "low", strict: true }),
+    ).rejects.toThrow("did not read back as selected");
+  });
+
+  it("records an unconfirmed effort as unverified outside strict", async () => {
+    const { driver } = claudePage({ ignoreEffortClick: true });
+    const selection = await selectClaudeModel(driver, {
+      label: "Opus 5.5",
+      effort: "low",
+      strict: false,
+    });
+    expect(selection).toMatchObject({ effortStatus: "unverified", effortVerified: false });
+  });
+});
+
+function grokPage(options: { ignoreClick?: boolean; noVeloce?: boolean } = {}) {
+  const page = { mode: "Build", menuOpen: false, submenuOpen: false };
+  const button = new PickerNode(
+    null,
+    () => "",
+    () => ({ "aria-label": `Modello: ${page.mode}`, "aria-expanded": String(page.menuOpen) }),
+    () => {
+      page.menuOpen = !page.menuOpen;
+    },
+  );
+  const row = (mode: string, text: string) =>
+    new PickerNode(
+      "menuitemcheckbox",
+      () => text,
+      () => ({ "aria-checked": String(page.mode === mode) }),
+      () => {
+        if (!options.ignoreClick) page.mode = mode;
+        page.menuOpen = false;
+      },
+    );
+  const rows = [
+    ...(options.noVeloce ? [] : [row("Veloce", "Veloce")]),
+    row("Build", "Build"),
+    row("Auto", "Auto Richiede SuperGrok"),
+    row("Esperto", "Esperto Richiede SuperGrok"),
+    row("Pesante", "Pesante Richiede SuperGrok"),
+  ];
+  installDocument(button, () => (page.menuOpen ? rows : []));
+  return { page, rows, ...driverFor(page) };
+}
+
+describe("Grok web picker", () => {
+  it("selects Veloce and verifies the checked mode", async () => {
+    const { page, driver } = grokPage();
+    await expect(selectGrokMode(driver)).resolves.toEqual({
+      buttonLabel: "Veloce",
+      status: "switched",
+    });
+    expect(page).toMatchObject({ mode: "Veloce", menuOpen: false });
+  });
+
+  it("refuses a SuperGrok mode without clicking it", async () => {
+    const { rows, driver } = grokPage();
+    await expect(
+      selectGrokMode(driver, { label: "Esperto", terms: ["esperto", "expert"] }),
+    ).rejects.toThrow("requires a paid SuperGrok plan");
+    expect(rows.every((item) => item.clicked === 0)).toBe(true);
+  });
+
+  it("refuses a missing mode", async () => {
+    const { driver } = grokPage({ noVeloce: true });
+    await expect(selectGrokMode(driver)).rejects.toThrow("is missing in the picker");
+  });
+
+  it("fails before submission when the mode does not stick", async () => {
+    const { driver } = grokPage({ ignoreClick: true });
+    await expect(selectGrokMode(driver)).rejects.toThrow("did not stick");
+  });
+});
+
+describe("Claude web mapping", () => {
+  it.each([
+    [undefined, null],
+    ["light", "low"],
+    ["standard", "medium"],
+    ["extended", "high"],
+    ["heavy", "extra"],
+    ["extra-high", "extra"],
+    ["max", "max"],
+  ] as const)("maps thinking time %s to effort %s", (level, effort) => {
+    expect(resolveClaudeEffort(level)).toBe(effort);
+  });
+
+  it("rejects thinking times Claude cannot express", () => {
+    expect(() => resolveClaudeEffort("pro")).toThrow(/Claude web effort supports/);
+  });
+
+  it("accepts dotted Claude model spellings", () => {
+    expect(resolveProviderWebTarget("claude-opus-5.5")).toMatchObject({ label: "Opus 5.5" });
+  });
+});

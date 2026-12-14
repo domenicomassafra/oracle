@@ -3,6 +3,7 @@ import path from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { readDevToolsPort } from "../browser/profileState.js";
 import type { BrowserRunOptions, BrowserRunResult } from "../browser/types.js";
+import type { ThinkingTimeLevel } from "../oracle/types.js";
 import { estimateTokenCount } from "../browser/utils.js";
 import { BrowserRunCancelledError } from "../oracle/errors.js";
 
@@ -22,13 +23,15 @@ export function resolveProviderWebTarget(model: string): {
 } {
   const normalized = model.trim().toLowerCase();
   if (normalized.startsWith("claude")) {
-    const label = normalized.endsWith("fable-5-2")
+    // Accept dotted spellings such as claude-opus-5.5.
+    const dashed = normalized.replace(/\./g, "-");
+    const label = dashed.endsWith("fable-5-2")
       ? "Fable 5.2"
-      : normalized.endsWith("opus-5-5")
+      : dashed.endsWith("opus-5-5")
         ? "Opus 5.5"
-        : normalized.endsWith("sonnet-5-5")
+        : dashed.endsWith("sonnet-5-5")
           ? "Sonnet 5.5"
-          : normalized.endsWith("haiku-5-5")
+          : dashed.endsWith("haiku-5-5")
             ? "Haiku 5.5"
             : undefined;
     if (!label) throw new Error(`Unsupported Claude web model: ${model}`);
@@ -76,17 +79,6 @@ async function resolveBrowserUrl(config: BrowserRunOptions["config"]): Promise<s
   return `http://127.0.0.1:${port}`;
 }
 
-async function clickButtonByText(page: Page, text: string): Promise<boolean> {
-  return page.evaluate((expected) => {
-    const button = Array.from(document.querySelectorAll("button")).find(
-      (candidate) => candidate.textContent?.trim() === expected,
-    );
-    if (!(button instanceof HTMLElement)) return false;
-    button.click();
-    return true;
-  }, text);
-}
-
 async function closeGrokOverlays(page: Page): Promise<void> {
   // Cookie/consent dialogs hydrate asynchronously; retry dismissal so a late
   // banner cannot sit over the composer when typing starts.
@@ -115,41 +107,369 @@ async function closeGrokOverlays(page: Page): Promise<void> {
   }
 }
 
-async function selectClaudeModel(page: Page, label: string): Promise<string> {
-  const opened = await page.evaluate(() => {
-    const button = Array.from(document.querySelectorAll("button")).find((candidate) =>
-      /^(model|modello):/i.test(candidate.getAttribute("aria-label") ?? ""),
-    );
-    if (!(button instanceof HTMLElement)) return false;
-    button.click();
-    return true;
-  });
-  if (!opened) throw new Error("Claude model picker is not available in the signed-in session.");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const selected = await page.evaluate((expected) => {
-    const option = Array.from(document.querySelectorAll('[role="menuitemradio"]')).find(
-      (candidate) =>
-        (candidate.textContent?.trim().replace(/^claude\s+/i, "") ?? "")
-          .toLowerCase()
-          .startsWith(expected.toLowerCase()),
-    );
-    if (!(option instanceof HTMLElement)) return false;
-    option.click();
-    return true;
-  }, label);
-  if (!selected) throw new Error(`Claude web model ${label} is not offered by this account.`);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const active = await page.evaluate(
-    () =>
-      Array.from(document.querySelectorAll("button"))
-        .map((candidate) => candidate.getAttribute("aria-label") ?? "")
-        .find((value) => /^(model|modello):/i.test(value)) ?? "",
+// ---- Model pickers (Claude: model + effort; Grok: mode) -------------------------------------
+// Page functions below run inside the browser via page.evaluate, so each one is self-contained.
+
+export type PickerEvaluate = <A, R>(fn: (arg: A) => R, arg: A) => Promise<R>;
+
+export interface PickerDriver {
+  evaluate: PickerEvaluate;
+  pressEscape: () => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  log?: (message: string) => void;
+}
+
+type PickResult =
+  | "missing"
+  | "ambiguous"
+  | "paid"
+  | "unavailable"
+  | "already-selected"
+  | "switched"
+  | "checked"
+  | "unchecked";
+
+interface PickRequest {
+  selector: string;
+  match: "prefix" | "first-word";
+  terms: string[];
+  /** Options with another role (e.g. a plain menuitem "buy credits" row) are paid and refused. */
+  requiredRole: string | null;
+  /** Case-insensitive pattern marking a paid/upsell option; empty disables the check. */
+  paid: string;
+  click: boolean;
+}
+
+const PICKER_POLL_MS = 250;
+const PICKER_TIMEOUT_MS = 10_000;
+const SUBMENU_RETRY_MS = 2_000;
+const MENU_OPTION_SELECTOR = '[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]';
+const PAID_OPTION_PATTERN =
+  "cr[eé]dit|acquista|buy|purchase|richiede|requires|upgrade|supergrok|abbonati|subscribe";
+
+function readPickerLabelInPage(): string | null {
+  const button = Array.from(document.querySelectorAll("button")).find((candidate) =>
+    /^(model|modello):/i.test(candidate.getAttribute("aria-label") ?? ""),
   );
-  const activeLabel = active.replace(/^(model|modello):\s*/i, "").replace(/^claude\s+/i, "");
-  if (!activeLabel.toLowerCase().includes(label.toLowerCase())) {
-    throw new Error(`Claude model selection did not stick (expected ${label}, got ${active}).`);
+  if (!button) return null;
+  return (button.getAttribute("aria-label") ?? "").replace(/^(model|modello):\s*/i, "").trim();
+}
+
+function openPickerInPage(): "open" | "missing" {
+  const button = Array.from(document.querySelectorAll("button")).find((candidate) =>
+    /^(model|modello):/i.test(candidate.getAttribute("aria-label") ?? ""),
+  );
+  if (!(button instanceof HTMLElement)) return "missing";
+  if (button.getAttribute("aria-expanded") !== "true") button.click();
+  return "open";
+}
+
+function pickMenuOptionInPage(request: PickRequest): PickResult {
+  const normalize = (value: string | null | undefined) =>
+    (value ?? "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^claude /, "");
+  const items = Array.from(document.querySelectorAll(request.selector)).filter((item) => {
+    const text = normalize(item.textContent);
+    return request.match === "prefix"
+      ? request.terms.some((term) => text === term || text.startsWith(`${term} `))
+      : request.terms.includes(text.split(" ")[0] ?? "");
+  });
+  if (items.length === 0) return "missing";
+  if (items.length > 1) return "ambiguous";
+  const item = items[0];
+  if (!(item instanceof HTMLElement)) return "missing";
+  const checked = item.getAttribute("aria-checked") === "true";
+  if (!request.click) return checked ? "checked" : "unchecked";
+  if (request.requiredRole && item.getAttribute("role") !== request.requiredRole) return "paid";
+  if (request.paid && new RegExp(request.paid, "i").test(item.textContent ?? "")) return "paid";
+  if (item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true") {
+    return "unavailable";
   }
-  return activeLabel;
+  if (checked) return "already-selected";
+  item.click();
+  return "switched";
+}
+
+async function pollPicker<R>(
+  driver: PickerDriver,
+  attempt: () => Promise<R>,
+  done: (result: R) => boolean,
+  timeoutMs = PICKER_TIMEOUT_MS,
+): Promise<R> {
+  const attempts = Math.max(1, Math.ceil(timeoutMs / PICKER_POLL_MS));
+  let result = await attempt();
+  for (let i = 1; i < attempts && !done(result); i += 1) {
+    await driver.sleep(PICKER_POLL_MS);
+    result = await attempt();
+  }
+  return result;
+}
+
+const openPicker = (driver: PickerDriver) =>
+  pollPicker(
+    driver,
+    () => driver.evaluate(openPickerInPage, null),
+    (result) => result === "open",
+  );
+const readPickerLabel = (driver: PickerDriver) => driver.evaluate(readPickerLabelInPage, null);
+const pick = (driver: PickerDriver, request: PickRequest, timeoutMs = PICKER_TIMEOUT_MS) =>
+  pollPicker(
+    driver,
+    () => driver.evaluate(pickMenuOptionInPage, request),
+    (result) => (request.click ? result !== "missing" : result === "checked"),
+    timeoutMs,
+  );
+async function closePicker(driver: PickerDriver): Promise<void> {
+  // Twice: once for an open submenu, once for the menu itself.
+  await driver.pressEscape();
+  await driver.pressEscape();
+  await driver.sleep(300);
+}
+
+function words(value: string | null | undefined): string[] {
+  return (value ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+export type ClaudeEffort = "low" | "medium" | "high" | "extra" | "max";
+
+const CLAUDE_EFFORT_TERMS: Record<ClaudeEffort, string[]> = {
+  low: ["basso", "low"],
+  medium: ["medio", "medium"],
+  high: ["alto", "high"],
+  extra: ["extra"],
+  max: ["max"],
+};
+
+/** --browser-thinking-time to the Claude "Impegno"/effort picker; null keeps the current effort. */
+export function resolveClaudeEffort(
+  level: ThinkingTimeLevel | null | undefined,
+): ClaudeEffort | null {
+  switch (level ?? null) {
+    case null:
+      return null;
+    case "light":
+      return "low";
+    case "standard":
+      return "medium";
+    case "extended":
+      return "high";
+    case "heavy":
+    case "extra-high":
+      return "extra";
+    case "max":
+      return "max";
+    default:
+      throw new Error(
+        `Claude web effort supports light, standard, extended, heavy/extra-high and max; got "${level}".`,
+      );
+  }
+}
+
+export interface ClaudeSelection {
+  /** Picker label read back from the page, e.g. "Opus 5.5 Alto". */
+  buttonLabel: string;
+  modelStatus: "already-selected" | "switched";
+  /** Effort word shown at the end of the picker label, when present. */
+  effortLabel: string | null;
+  effortStatus: "already-selected" | "switched" | "unverified" | null;
+  effortVerified: boolean;
+}
+
+export async function selectClaudeModel(
+  driver: PickerDriver,
+  target: { label: string; effort: ClaudeEffort | null; strict: boolean },
+): Promise<ClaudeSelection> {
+  const { label, effort, strict } = target;
+  const modelTerm = label.toLowerCase();
+  if ((await openPicker(driver)) !== "open") {
+    throw new Error("Claude model picker is not available in the signed-in session.");
+  }
+  const modelStatus = await pick(driver, {
+    selector: MENU_OPTION_SELECTOR,
+    match: "prefix",
+    terms: [modelTerm],
+    requiredRole: "menuitemradio",
+    paid: PAID_OPTION_PATTERN,
+    click: true,
+  });
+  if (modelStatus !== "switched" && modelStatus !== "already-selected") {
+    await closePicker(driver);
+    if (modelStatus === "paid") {
+      throw new Error(
+        `Claude web model ${label} requires paid usage credits on this account; refusing to select it.`,
+      );
+    }
+    throw new Error(
+      modelStatus === "missing"
+        ? `Claude web model ${label} is not offered by this account.`
+        : `Claude web model ${label} is ${modelStatus} in the picker; refusing to submit.`,
+    );
+  }
+  await driver.sleep(300);
+
+  const effortTerms = effort ? CLAUDE_EFFORT_TERMS[effort] : [];
+  const effortRequest = (click: boolean): PickRequest => ({
+    selector: '[role="menuitemradio"]',
+    match: "first-word",
+    terms: effortTerms,
+    requiredRole: null,
+    paid: "",
+    click,
+  });
+  const openEffortSubmenu = async (): Promise<boolean> => {
+    const request: PickRequest = {
+      selector: '[role="menuitem"]',
+      match: "first-word",
+      terms: ["impegno", "effort"],
+      requiredRole: null,
+      paid: "",
+      click: true,
+    };
+    let result = await pick(driver, request, SUBMENU_RETRY_MS);
+    if (result === "missing") {
+      // Choosing a model can close the menu: reopen it once.
+      await closePicker(driver);
+      if ((await openPicker(driver)) !== "open") return false;
+      result = await pick(driver, request);
+    }
+    return result === "switched" || result === "already-selected";
+  };
+
+  let effortStatus: ClaudeSelection["effortStatus"] = null;
+  if (effort) {
+    const picked = (await openEffortSubmenu())
+      ? await pick(driver, effortRequest(true))
+      : "missing";
+    if (picked === "switched" || picked === "already-selected") {
+      effortStatus = picked;
+    } else {
+      await closePicker(driver);
+      if (strict) {
+        throw new Error(
+          `Claude effort "${effortTerms[0]}" is ${picked} in the picker; refusing to submit under strict model strategy.`,
+        );
+      }
+      driver.log?.(`[claude-web] Effort "${effortTerms[0]}" is ${picked}; continuing unverified.`);
+      effortStatus = "unverified";
+    }
+  }
+  await closePicker(driver);
+
+  // Read back from the page: label "<Model> <Effort>", then the checked menu entries.
+  const effortShown = (value: string | null) => effortTerms.includes(words(value).at(-1) ?? "");
+  const buttonLabel =
+    (await pollPicker(
+      driver,
+      () => readPickerLabel(driver),
+      (value) =>
+        Boolean(value?.toLowerCase().includes(modelTerm)) &&
+        (effortStatus === null || effortStatus === "unverified" || effortShown(value)),
+    )) ?? "";
+  if (!buttonLabel.toLowerCase().includes(modelTerm)) {
+    throw new Error(
+      `Claude model selection did not stick (expected ${label}, got ${buttonLabel}).`,
+    );
+  }
+  if ((await openPicker(driver)) !== "open") {
+    throw new Error("Claude model picker could not be reopened to verify the selection.");
+  }
+  const modelChecked = await pick(driver, {
+    selector: '[role="menuitemradio"]',
+    match: "prefix",
+    terms: [modelTerm],
+    requiredRole: null,
+    paid: "",
+    click: false,
+  });
+  let effortVerified = false;
+  if (modelChecked === "checked" && effortStatus && effortStatus !== "unverified") {
+    effortVerified =
+      effortShown(buttonLabel) &&
+      (await openEffortSubmenu()) &&
+      (await pick(driver, effortRequest(false))) === "checked";
+  }
+  await closePicker(driver);
+  if (modelChecked !== "checked") {
+    throw new Error(`Claude model ${label} did not read back as selected; refusing to submit.`);
+  }
+  if (effortStatus && effortStatus !== "unverified" && !effortVerified) {
+    if (strict) {
+      throw new Error(
+        `Claude effort "${effortTerms[0]}" did not read back as selected (picker reads "${buttonLabel}"); refusing to submit.`,
+      );
+    }
+    driver.log?.(`[claude-web] Effort did not read back as selected; continuing unverified.`);
+    effortStatus = "unverified";
+  }
+  const shownEffort = buttonLabel
+    .slice(buttonLabel.toLowerCase().indexOf(modelTerm) + modelTerm.length)
+    .trim();
+  return {
+    buttonLabel,
+    modelStatus,
+    effortLabel: shownEffort || null,
+    effortStatus,
+    effortVerified,
+  };
+}
+
+export interface GrokSelection {
+  buttonLabel: string;
+  status: "already-selected" | "switched";
+}
+
+const GROK_DEFAULT_MODE = { label: "Veloce", terms: ["veloce", "fast"] };
+
+export async function selectGrokMode(
+  driver: PickerDriver,
+  mode: { label: string; terms: string[] } = GROK_DEFAULT_MODE,
+): Promise<GrokSelection> {
+  if ((await openPicker(driver)) !== "open") {
+    throw new Error(
+      "Grok web mode selector is unavailable; refusing to submit an unverified model request.",
+    );
+  }
+  const request = (click: boolean): PickRequest => ({
+    selector: '[role="menuitemcheckbox"], [role="menuitemradio"]',
+    match: "first-word",
+    terms: mode.terms,
+    requiredRole: null,
+    paid: click ? PAID_OPTION_PATTERN : "",
+    click,
+  });
+  const status = await pick(driver, request(true));
+  if (status !== "switched" && status !== "already-selected") {
+    await closePicker(driver);
+    throw new Error(
+      status === "paid"
+        ? `Grok mode ${mode.label} requires a paid SuperGrok plan; refusing to select it.`
+        : `Grok mode ${mode.label} is ${status} in the picker; refusing to submit.`,
+    );
+  }
+  await closePicker(driver);
+  const buttonLabel =
+    (await pollPicker(
+      driver,
+      () => readPickerLabel(driver),
+      (value) => mode.terms.includes(words(value)[0] ?? ""),
+    )) ?? "";
+  if (!mode.terms.includes(words(buttonLabel)[0] ?? "")) {
+    throw new Error(
+      `Grok mode selection did not stick (expected ${mode.label}, got "${buttonLabel}").`,
+    );
+  }
+  if ((await openPicker(driver)) !== "open") {
+    throw new Error("Grok mode selector could not be reopened to verify the selection.");
+  }
+  const checked = await pick(driver, request(false));
+  await closePicker(driver);
+  if (checked !== "checked") {
+    throw new Error(`Grok mode ${mode.label} did not read back as checked; refusing to submit.`);
+  }
+  return { buttonLabel, status };
 }
 
 async function waitForComposer(page: Page, selector: string, timeout = 30_000): Promise<void> {
@@ -278,28 +598,51 @@ export function createProviderWebExecutor(): (
       if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
       await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 60_000 });
       if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
+      const activePage = page;
+      const driver: PickerDriver = {
+        // Page functions take one JSON-serializable argument and return plain values.
+        evaluate: (fn, arg) =>
+          activePage.evaluate(fn as (value: unknown) => unknown, arg) as Promise<never>,
+        pressEscape: () => activePage.keyboard.press("Escape"),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        log: runOptions.log,
+      };
+      const strict = runOptions.config?.modelStrategy === "strict";
+      const capturedAt = () => new Date().toISOString();
       let selectedLabel = target.label;
-      let selectionStatus: "switched" | "switched-best-effort" = "switched";
+      let selectionStatus: "already-selected" | "switched" = "switched";
       let selectionVerified = true;
+      let thinkingSelection: BrowserRunResult["thinkingSelection"];
       let answerText: string;
       if (target.provider === "claude") {
-        selectedLabel = await selectClaudeModel(page, target.label);
+        const thinkingTime = runOptions.config?.thinkingTime;
+        const effort = resolveClaudeEffort(thinkingTime);
+        const selection = await selectClaudeModel(driver, { label: target.label, effort, strict });
+        selectedLabel = selection.buttonLabel;
+        selectionStatus = selection.modelStatus;
+        if (thinkingTime && selection.effortStatus) {
+          thinkingSelection = {
+            requestedLevel: thinkingTime,
+            status: selection.effortVerified ? selection.effortStatus : "unverified",
+            resolvedLabel: selection.effortLabel,
+            verified: selection.effortVerified,
+            strictFailClosed: strict,
+            targetModelKind: target.label,
+            observedModelKind: target.label,
+            source: "provider-web",
+            capturedAt: capturedAt(),
+          };
+        }
         answerText = await submitClaude(page, runOptions.prompt);
       } else {
         await closeGrokOverlays(page);
-        const fastVisible =
-          (await clickButtonByText(page, "Veloce")) || (await clickButtonByText(page, "Fast"));
-        if (!fastVisible) {
-          throw new Error(
-            "Grok web mode selector is unavailable; refusing to submit an unverified model request.",
-          );
-        }
-        selectedLabel = "Veloce/Fast";
-        await page.keyboard.press("Escape");
-        // The current Grok UI exposes the Veloce mode but not a stable selected
-        // model identity. Record the choice as best-effort, never verified.
-        selectionStatus = "switched-best-effort";
+        const selection = await selectGrokMode(driver);
+        // Grok shows the mode (verified above), never the served model version: keep
+        // the model record unverified instead of claiming grok-4.1.
+        selectedLabel = `${selection.buttonLabel} mode (model version not shown)`;
+        selectionStatus = selection.status;
         selectionVerified = false;
+        runOptions.log?.(`[grok-web] Verified mode ${selection.buttonLabel} in the picker.`);
         answerText = await submitGrok(page, runOptions.prompt);
       }
       const tookMs = Date.now() - startedAt;
@@ -321,12 +664,13 @@ export function createProviderWebExecutor(): (
         modelSelection: {
           requestedModel: runOptions.model ?? runOptions.config?.desiredModel ?? target.label,
           resolvedLabel: selectedLabel,
-          strategy: "select",
+          strategy: strict ? "strict" : "select",
           status: selectionStatus,
           verified: selectionVerified,
           source: "provider-web",
-          capturedAt: new Date().toISOString(),
+          capturedAt: capturedAt(),
         },
+        ...(thinkingSelection ? { thinkingSelection } : {}),
       };
     } catch (error) {
       if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
