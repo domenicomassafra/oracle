@@ -44,6 +44,8 @@ export interface GeminiWebRunOutput {
   images: GeminiWebCandidateImage[];
   errorCode?: number;
   errorMessage?: string;
+  /** Account-scoped path Gemini resolved for this run ("/u/N" or ""), for follow-up downloads. */
+  accountPathPrefix?: string;
 }
 
 const USER_AGENT =
@@ -209,19 +211,43 @@ function ensureFullSizeImageUrl(url: string): string {
   return `${url}=s2048`;
 }
 
+/** "/u/1" -> "1"; the default account ("" prefix) needs no selector. */
+export function geminiAccountIndex(accountPathPrefix: string | null | undefined): string | null {
+  return accountPathPrefix?.match(/^\/u\/(\d+)(?:\/|$)/)?.[1] ?? null;
+}
+
+/**
+ * Pin a Google download hop to the resolved account. Without it, gg-dl / Veo redirects
+ * resolve against the default account (/u/0) and answer 400 for a secondary account.
+ */
+function withGoogleAuthuser(
+  url: string,
+  init: Omit<RequestInit, "redirect">,
+  accountIndex: string | null,
+): { url: string; init: Omit<RequestInit, "redirect"> } {
+  if (!accountIndex || !isGoogleHttpsUrl(url)) return { url, init };
+  const parsed = new URL(url);
+  if (!parsed.searchParams.has("authuser")) parsed.searchParams.set("authuser", accountIndex);
+  const headers = { ...(init.headers as Record<string, string>), "x-goog-authuser": accountIndex };
+  return { url: parsed.toString(), init: { ...init, headers } };
+}
+
 async function fetchWithCookiePreservingRedirects(
   url: string,
   init: Omit<RequestInit, "redirect">,
   signal?: AbortSignal,
   maxRedirects = 10,
   isAllowedUrl: (url: string) => boolean = () => true,
+  accountIndex: string | null = null,
 ): Promise<Response> {
   let current = url;
   for (let i = 0; i <= maxRedirects; i += 1) {
     if (!isAllowedUrl(current)) {
       throw new Error(`Refusing to send Gemini cookies to ${new URL(current).hostname}.`);
     }
-    const res = await fetchGeminiWebResource(current, { ...init, redirect: "manual", signal });
+    const hop = withGoogleAuthuser(current, init, accountIndex);
+    current = hop.url;
+    const res = await fetchGeminiWebResource(current, { ...hop.init, redirect: "manual", signal });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
       if (!location) return res;
@@ -238,6 +264,7 @@ async function downloadGeminiImage(
   cookieMap: Record<string, string>,
   outputPath: string,
   signal?: AbortSignal,
+  accountPathPrefix?: string,
 ): Promise<string> {
   const cookieHeader = buildCookieHeader(cookieMap);
   const res = await fetchWithCookiePreservingRedirects(
@@ -249,6 +276,9 @@ async function downloadGeminiImage(
       },
     },
     signal,
+    10,
+    undefined,
+    geminiAccountIndex(accountPathPrefix),
   );
   if (!res.ok) {
     throw new Error(`Failed to download image: ${res.status} ${res.statusText} (${res.url})`);
@@ -519,6 +549,7 @@ export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<Gemini
   if (!res.ok) {
     return {
       rawResponseText,
+      accountPathPrefix,
       text: "",
       thoughts: null,
       metadata: input.chatMetadata ?? null,
@@ -531,6 +562,7 @@ export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<Gemini
     const parsed = parseGeminiStreamGenerateResponse(rawResponseText);
     return {
       rawResponseText,
+      accountPathPrefix,
       text: parsed.text ?? "",
       thoughts: parsed.thoughts,
       metadata: parsed.metadata,
@@ -548,6 +580,7 @@ export async function runGeminiWebOnce(input: GeminiWebRunInput): Promise<Gemini
 
     return {
       rawResponseText,
+      accountPathPrefix,
       text: "",
       thoughts: null,
       metadata: input.chatMetadata ?? null,
@@ -602,13 +635,25 @@ export async function saveFirstGeminiImageFromOutput(
 ): Promise<{ saved: boolean; imageCount: number; path?: string }> {
   const generatedOrWeb = output.images.find((img) => img.kind === "generated") ?? output.images[0];
   if (generatedOrWeb?.url) {
-    const saved = await downloadGeminiImage(generatedOrWeb.url, cookieMap, outputPath, signal);
+    const saved = await downloadGeminiImage(
+      generatedOrWeb.url,
+      cookieMap,
+      outputPath,
+      signal,
+      output.accountPathPrefix,
+    );
     return { saved: true, imageCount: output.images.length, path: saved };
   }
 
   const ggdl = extractGgdlUrls(output.rawResponseText);
   if (ggdl[0]) {
-    const saved = await downloadGeminiImage(ggdl[0], cookieMap, outputPath, signal);
+    const saved = await downloadGeminiImage(
+      ggdl[0],
+      cookieMap,
+      outputPath,
+      signal,
+      output.accountPathPrefix,
+    );
     return { saved: true, imageCount: ggdl.length, path: saved };
   }
 
@@ -750,6 +795,7 @@ export async function downloadGeminiVideo(
   outputPath: string,
   signal?: AbortSignal,
   retryDelayMs = 10_000,
+  accountPathPrefix?: string,
 ): Promise<void> {
   for (;;) {
     // Cookies go only to Google hosts, on every hop; the URL comes from Gemini's response.
@@ -759,6 +805,7 @@ export async function downloadGeminiVideo(
       signal,
       10,
       isGoogleHttpsUrl,
+      geminiAccountIndex(accountPathPrefix),
     );
     // 206 means the file is still being rendered.
     if (res.status === 206) {

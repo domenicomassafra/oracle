@@ -324,6 +324,7 @@ describe("gemini-web executor", () => {
       thoughts: null,
       metadata: [],
       images: [],
+      accountPathPrefix: "/u/1",
     });
     const result = await createGeminiWebExecutor({ generateVideo: outPath })({
       prompt: "a chisel taps an oak board",
@@ -344,6 +345,8 @@ describe("gemini-web executor", () => {
       expect.any(Object),
       outPath,
       expect.anything(),
+      undefined,
+      "/u/1",
     );
     expect(result.answerMarkdown).toContain(`Saved to: ${outPath}`);
   });

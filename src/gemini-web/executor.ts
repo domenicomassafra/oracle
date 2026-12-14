@@ -688,6 +688,8 @@ export function createGeminiWebExecutor(
               cookieResult.cookieMap,
               generateVideoPath,
               deliverySignal,
+              undefined,
+              out.accountPathPrefix,
             );
             response = {
               text: out.text ?? null,

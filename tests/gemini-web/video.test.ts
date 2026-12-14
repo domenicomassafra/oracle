@@ -134,6 +134,29 @@ describe("gemini-web video", () => {
     expect(new Uint8Array(await readFile(out))).toEqual(MP4_HEAD);
   });
 
+  it("pins every video download hop to the resolved account", async () => {
+    const calls: Array<{ url: URL; authuser?: string }> = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string> | undefined;
+      calls.push({ url: new URL(String(input)), authuser: headers?.["x-goog-authuser"] });
+      if (calls.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://video-downloads.googleusercontent.com/final" },
+        });
+      }
+      return new Response(MP4_HEAD, { headers: { "content-type": "video/mp4" } });
+    });
+    const out = path.join(await mkdtemp(path.join(os.tmpdir(), "oracle-video-")), "v.mp4");
+    await downloadGeminiVideo(VIDEO_URL, { a: "b" }, out, undefined, 1, "/u/1");
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.url.searchParams.get("authuser")).toBe("1");
+      expect(call.authuser).toBe("1");
+    }
+    expect(calls[0]?.url.searchParams.get("c")).toBe("FIXTURE");
+  });
+
   it("refuses an MP4 cut before its moov box", async () => {
     const truncated = MP4_HEAD.subarray(0, 12);
     vi.stubGlobal(
