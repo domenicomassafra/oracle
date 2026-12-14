@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.3 - 2026-12-14
+
+**Highlights:** Recognize ChatGPT's current "Potenza" (power) reasoning slider so strict browser runs can confirm effort again.
+
+- Browser: the direct reasoning slider is now found when ChatGPT wraps its keyboard row in `[data-model-picker-power-slider]` (the wrapper is the parent of the `role="menuitem"` row, so the old `closest()` lookup returned nothing and every strict run ended `unverified`).
+- Browser: add the Italian tier label "Immediato" to the light tier (Potenza reads Immediato / Medio / Alto).
+
 ## 0.26.2 - 2026-12-14
 
 **Highlights:** Fail closed on unconfirmed ChatGPT effort under strict model strategy and honor `--no-gemini-fallback` for unknown Gemini web names.
