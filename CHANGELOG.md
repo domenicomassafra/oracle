@@ -9,7 +9,7 @@
 - Gemini web: the Gemini 4 mode picker and its menu entries are polled (500 ms, up to the UI timeout for the picker button) instead of fixed waits, and a failed DOM run closes the tab Oracle opened unless `--browser-keep-browser` was passed.
 - Gemini web: generated image and Veo video downloads now carry the resolved account (`authuser=N` and `x-goog-authuser: N` on every Google hop), so runs on a secondary `browser.geminiAuthuser` account no longer fail with `400 Bad Request`.
 - Claude web: poll the model picker (up to 10 s) instead of a fixed 300 ms wait, refuse paid "credits" rows such as Fable, select the effort from `--browser-thinking-time` (light/standard/extended/heavy-extra-high/max → Basso/Medio/Alto/Extra/Max, English labels too), read model and effort back before sending, and record them in session metadata; strict model strategy refuses an unconfirmed effort.
-- Grok web: select Veloce through the current "Modello" picker (`menuitemcheckbox`), refuse SuperGrok modes, and verify the checked mode before sending; the served model version stays unverified.
+- Grok web: select Veloce through the current "Modello" picker (`menuitemcheckbox`), refuse SuperGrok modes, and verify the checked mode before sending; the served model version stays unverified. Menu rows are matched on `innerText` (their `textContent` glues name and description), and the Grok composer is found by `[data-query-bar-editor]` / `role="textbox"`.
 
 ## 0.26.3 - 2026-12-14
 

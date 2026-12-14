@@ -10,13 +10,13 @@ import {
 import { FakeDocument, FakeElement } from "../browser/domFixture.js";
 
 describe("resolveProviderWebTarget", () => {
-  test("finds the Italian Grok editor by its stable combobox role", () => {
+  test.each([
+    [{ "data-query-bar-editor": "", role: "textbox", "aria-label": "Messaggia Grok" }],
+    [{ role: "textbox", "aria-multiline": "true" }],
+    [{ role: "combobox", "aria-label": "Chiedi a Grok qualsiasi cosa" }],
+  ])("finds the Grok editor (%j)", (attributes) => {
     const document = new FakeDocument([
-      new FakeElement("div", {
-        contenteditable: "true",
-        role: "combobox",
-        "aria-label": "Chiedi a Grok qualsiasi cosa",
-      }),
+      new FakeElement("div", { contenteditable: "true", ...attributes }),
     ]);
     expect(document.querySelector(GROK_COMPOSER_SELECTOR)).not.toBeNull();
   });

@@ -16,7 +16,11 @@ class PickerNode {
     private readonly attrs: () => Record<string, string | null>,
     private readonly onClick: () => void = () => {},
   ) {}
+  // Real pages glue name and description in textContent; innerText keeps the line break.
   get textContent() {
+    return this.text().replace(/\n/g, "");
+  }
+  get innerText() {
     return this.text();
   }
   getAttribute(name: string) {
@@ -97,7 +101,7 @@ function claudePage(
   const modelRow = (name: string, description: string) =>
     new PickerNode(
       "menuitemradio",
-      () => `${name} ${description}`,
+      () => `${name}\n${description}`,
       () => ({ "aria-checked": String(page.model === name) }),
       () => {
         page.model = name;
@@ -106,7 +110,7 @@ function claudePage(
     );
   const fable = new PickerNode(
     "menuitem",
-    () => "Fable 5.2 Richiede crediti di utilizzo Acquista crediti",
+    () => "Fable 5.2\nRichiede crediti di utilizzo\nAcquista crediti",
     () => ({}),
   );
   const models = [
@@ -117,7 +121,7 @@ function claudePage(
   ];
   const effortMenu = new PickerNode(
     "menuitem",
-    () => `Impegno ${EFFORT_LABELS[page.effort]}`,
+    () => `Impegno\n${EFFORT_LABELS[page.effort]}`,
     () => ({ "aria-haspopup": "menu" }),
     () => {
       page.submenuOpen = true;
@@ -136,10 +140,10 @@ function claudePage(
     );
   const efforts = [
     effortRow("low", "Basso"),
-    effortRow("medium", "Medio Consigliato"),
+    effortRow("medium", "Medio\nConsigliato"),
     effortRow("high", "Alto"),
     effortRow("extra", "Extra"),
-    effortRow("max", "Max Utilizzo 5× o superiore"),
+    effortRow("max", "Max\nUtilizzo 5× o superiore"),
   ];
   installDocument(button, () =>
     page.menuOpen
@@ -250,9 +254,9 @@ function grokPage(options: { ignoreClick?: boolean; noVeloce?: boolean } = {}) {
   const rows = [
     ...(options.noVeloce ? [] : [row("Veloce", "Veloce")]),
     row("Build", "Build"),
-    row("Auto", "Auto Richiede SuperGrok"),
-    row("Esperto", "Esperto Richiede SuperGrok"),
-    row("Pesante", "Pesante Richiede SuperGrok"),
+    row("Auto", "Auto\nRichiede SuperGrok"),
+    row("Esperto", "Esperto\nRichiede SuperGrok"),
+    row("Pesante", "Pesante\nRichiede SuperGrok"),
   ];
   installDocument(button, () => (page.menuOpen ? rows : []));
   return { page, rows, ...driverFor(page) };

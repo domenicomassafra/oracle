@@ -14,7 +14,8 @@ const GROK_URL = "https://grok.com/?q=&reasoningMode=none&voice=false";
 
 // Stable DOM attributes survive Italian/English browser-localized composer labels.
 export const CLAUDE_COMPOSER_SELECTOR = '[contenteditable="true"][data-testid="chat-input"]';
-export const GROK_COMPOSER_SELECTOR = '[contenteditable="true"][role="combobox"]';
+export const GROK_COMPOSER_SELECTOR =
+  '[data-query-bar-editor][contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"][role="combobox"]';
 
 export function resolveProviderWebTarget(model: string): {
   provider: Provider;
@@ -165,6 +166,12 @@ function openPickerInPage(): "open" | "missing" {
 }
 
 function pickMenuOptionInPage(request: PickRequest): PickResult {
+  // innerText keeps the line break between a row's name and description
+  // ("Opus 5.5\nPer lavori..."); textContent glues them ("Opus 5.5Per lavori...").
+  const visibleText = (item: Element) =>
+    (item instanceof HTMLElement && typeof item.innerText === "string"
+      ? item.innerText
+      : item.textContent) ?? "";
   const normalize = (value: string | null | undefined) =>
     (value ?? "")
       .toLowerCase()
@@ -172,7 +179,7 @@ function pickMenuOptionInPage(request: PickRequest): PickResult {
       .trim()
       .replace(/^claude /, "");
   const items = Array.from(document.querySelectorAll(request.selector)).filter((item) => {
-    const text = normalize(item.textContent);
+    const text = normalize(visibleText(item));
     return request.match === "prefix"
       ? request.terms.some((term) => text === term || text.startsWith(`${term} `))
       : request.terms.includes(text.split(" ")[0] ?? "");
@@ -184,7 +191,7 @@ function pickMenuOptionInPage(request: PickRequest): PickResult {
   const checked = item.getAttribute("aria-checked") === "true";
   if (!request.click) return checked ? "checked" : "unchecked";
   if (request.requiredRole && item.getAttribute("role") !== request.requiredRole) return "paid";
-  if (request.paid && new RegExp(request.paid, "i").test(item.textContent ?? "")) return "paid";
+  if (request.paid && new RegExp(request.paid, "i").test(visibleText(item))) return "paid";
   if (item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true") {
     return "unavailable";
   }
