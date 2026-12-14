@@ -990,7 +990,7 @@ program
   .addOption(
     new Option(
       "--gemini-app-consent <mode>",
-      'Gemini app tool consent: never stops the run when Gemini asks to use a tool; once clicks only "Allow once" for each request (never "Always allow").',
+      'Gemini app tool consent prompts: never stops the run only if Gemini asks to use a tool; once clicks only "Allow once" for each request (never "Always allow"). Gemini decides whether to ask and may run tool calls without asking, which neither mode blocks: enforce limits on the MCP server.',
     ).choices(["never", "once"]),
   )
   .option(
