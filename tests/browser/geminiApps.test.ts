@@ -8,8 +8,9 @@ class FakeNode {
     public textContent: string,
     private readonly onClick: () => void = () => {},
   ) {}
+  visible = true;
   getClientRects() {
-    return [{}];
+    return this.visible ? [{}] : [];
   }
   getAttribute(name: string) {
     return this.attributes[name] ?? null;
@@ -31,9 +32,19 @@ function run<T>(document: unknown, expression: string): T {
   return new Function("document", "HTMLElement", `return ${expression}`)(document, FakeNode) as T;
 }
 
-function appPage(menuLabels: string[], options: { chipAppears?: boolean } = {}) {
+function appPage(
+  menuLabels: string[],
+  options: { chipAppears?: boolean; appearsAfterPolls?: number } = {},
+) {
   const editor = new FakeNode("");
   let menuOpen = false;
+  let polls = 0;
+  // Rows of the closed "Upload & tools" menu stay in the DOM, hidden.
+  const hiddenRows = ["Upload files", "Add from Drive"].map((label) => {
+    const node = new FakeNode(label);
+    node.visible = false;
+    return node;
+  });
   const items = menuLabels.map(
     (label) =>
       new FakeNode(label, () => {
@@ -45,8 +56,12 @@ function appPage(menuLabels: string[], options: { chipAppears?: boolean } = {}) 
   );
   const document = {
     querySelector: () => editor,
-    querySelectorAll: (selector: string) =>
-      selector === '[role="menuitem"]' && menuOpen ? items : [],
+    querySelectorAll: (selector: string) => {
+      if (selector !== '[role="menuitem"]') return [];
+      polls += 1;
+      const suggestionsShown = menuOpen && polls > (options.appearsAfterPolls ?? 0);
+      return [...hiddenRows, ...(suggestionsShown ? items : [])];
+    },
   };
   const inserted: string[] = [];
   const insertText = vi.fn(async (text: string) => {
@@ -72,6 +87,21 @@ describe("Gemini app mentions", () => {
     expect(items[0]?.clicked).toBe(1);
     expect(items[1]?.clicked).toBe(0);
     expect(editor.textContent).toBe("\uFEFFComputer MCP\uFEFF list my files");
+  });
+
+  it("waits for the suggestion that appears after typing and ignores hidden rows", async () => {
+    const { ctx, items, inserted } = appPage(["extensionComputer MCP"], { appearsAfterPolls: 4 });
+    (items[0] as FakeNode & { innerText?: string }).innerText = "extension\nComputer MCP";
+    await geminiThinkingDomProvider.typePrompt(ctx);
+    expect(items[0]?.clicked).toBe(1);
+    expect(inserted).toEqual(["@Computer", " list my files"]);
+  });
+
+  it("lists only visible rows when the app never appears", async () => {
+    const { ctx } = appPage([], {});
+    await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow(
+      /missing after 10 s; visible: none; editor: "@computer"/,
+    );
   });
 
   it("refuses when the menu does not offer exactly the app name", async () => {

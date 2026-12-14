@@ -470,16 +470,34 @@ async function typePromptWithApps(
     await insertText(`@${app.split(/\s+/)[0]}`);
     const pickExpression = `(() => {
       const normalize = (value) => (value || '').replace(/[\\uFEFF\\s]+/g, ' ').trim().toLowerCase();
-      const items = Array.from(document.querySelectorAll('[role="menuitem"]'))
-        .filter((item) => item instanceof HTMLElement && item.getClientRects().length > 0);
-      const matches = items.filter((item) => normalize(item.textContent) === ${JSON.stringify(app.toLowerCase())});
+      // Closed menus (e.g. "Upload & tools") keep their rows in the DOM: count only rows really shown.
+      const isShown = (item) => {
+        if (!(item instanceof HTMLElement) || item.getClientRects().length === 0) return false;
+        if (typeof item.closest === 'function' && item.closest('[aria-hidden="true"], [hidden], [inert]')) return false;
+        if (typeof getComputedStyle === 'function') {
+          const style = getComputedStyle(item);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+        }
+        const rect = typeof item.getBoundingClientRect === 'function' ? item.getBoundingClientRect() : null;
+        return !rect || (rect.width > 0 && rect.height > 0);
+      };
+      // Rows can carry icon ligatures or a subtitle: accept any visible line equal to the name.
+      const labels = (item) => [
+        normalize(item.textContent),
+        normalize(item.getAttribute('aria-label')),
+        ...String(typeof item.innerText === 'string' ? item.innerText : '').split('\\n').map(normalize),
+      ].filter(Boolean);
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]')).filter(isShown);
+      const matches = items.filter((item) => labels(item).includes(${JSON.stringify(app.toLowerCase())}));
       if (matches.length === 1) {
         matches[0].click();
         return JSON.stringify({ status: 'clicked' });
       }
+      const editor = document.querySelector(${inputSelector});
       return JSON.stringify({
         status: matches.length > 1 ? 'ambiguous' : 'missing',
-        offered: items.map((item) => normalize(item.textContent)).slice(0, 10),
+        offered: items.map((item) => labels(item)[0]).slice(0, 10),
+        editor: normalize(editor ? editor.textContent : '').slice(0, 60),
       });
     })()`;
     const raw = await pollEvaluate<string>(
@@ -488,10 +506,14 @@ async function typePromptWithApps(
       (value) => typeof value === "string" && value.includes('"clicked"'),
       APP_MENU_TIMEOUT_MS,
     );
-    const picked = JSON.parse(raw ?? "{}") as { status?: string; offered?: string[] };
+    const picked = JSON.parse(raw ?? "{}") as {
+      status?: string;
+      offered?: string[];
+      editor?: string;
+    };
     if (picked.status !== "clicked") {
       throw new Error(
-        `Gemini app menu does not offer exactly "${app}" (${picked.status ?? "missing"}; offered: ${picked.offered?.join(", ") || "none"}); not sending.`,
+        `Gemini app menu does not offer exactly "${app}" (${picked.status ?? "missing"} after ${APP_MENU_TIMEOUT_MS / 1000} s; visible: ${picked.offered?.join(", ") || "none"}; editor: "${picked.editor ?? ""}"); not sending.`,
       );
     }
     const chipText = await pollEvaluate<string | null>(
