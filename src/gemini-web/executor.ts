@@ -217,6 +217,8 @@ interface GeminiDomRunResult {
   thoughts: string | null;
   gemini4Selection?: Gemini4DomSelectionResult;
   gemini4PostCheck?: { confirmed: boolean; buttonLabel: string | null };
+  /** "Allow once" clicks given to Gemini app tool consent prompts. */
+  appApprovals?: number;
 }
 
 async function runGeminiThinkingViaBrowser(
@@ -225,6 +227,7 @@ async function runGeminiThinkingViaBrowser(
   browserConfig: BrowserRunOptions["config"],
   authuser: string | undefined,
   log?: BrowserLogger,
+  apps: { names: string[]; consent: "never" | "once" } = { names: [], consent: "never" },
 ): Promise<GeminiDomRunResult> {
   const purpose = target.kind === "gemini-4" ? `Gemini 4 ${target.tier}` : `Gemini ${target.kind}`;
   const session = await openGeminiBrowserSession({
@@ -272,6 +275,8 @@ async function runGeminiThinkingViaBrowser(
     const state: Record<string, unknown> = {
       inputTimeoutMs: browserConfig?.inputTimeoutMs,
       timeoutMs: browserConfig?.timeoutMs,
+      apps: apps.names,
+      appConsent: apps.consent,
       ...(target.kind === "gemini-4"
         ? { gemini4: { tier: target.tier, level: target.level } }
         : { thinkingMode: target.kind }),
@@ -283,9 +288,10 @@ async function runGeminiThinkingViaBrowser(
     const domResult = await runProviderDomFlow(geminiThinkingDomProvider, flowContext);
 
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
+    const appApprovals = Number(state.appConsentApprovals ?? 0);
     if (target.kind !== "gemini-4") {
       succeeded = true;
-      return domResult;
+      return { ...domResult, appApprovals };
     }
     let gemini4PostCheck: GeminiDomRunResult["gemini4PostCheck"];
     try {
@@ -303,6 +309,7 @@ async function runGeminiThinkingViaBrowser(
       ...domResult,
       gemini4Selection: state.gemini4Result as Gemini4DomSelectionResult | undefined,
       gemini4PostCheck,
+      appApprovals,
     };
   } finally {
     await session.close({ discardTab: !succeeded });
@@ -498,6 +505,13 @@ export function createGeminiWebExecutor(
       editImagePath,
       generateVideoPath,
     });
+    const appNames = (geminiOptions.apps ?? []).map((name) => name.trim()).filter(Boolean);
+    const appConsent = geminiOptions.appConsent ?? "never";
+    if ((appNames.length > 0 || geminiOptions.appConsent) && modeSelection.mode !== "dom") {
+      throw new Error(
+        "--gemini-app needs the Gemini DOM transport: use a gemini-4-* model or --gemini-browser-mode dom.",
+      );
+    }
 
     const domClient: IGeminiExecutionClient = {
       mode: "dom",
@@ -513,6 +527,7 @@ export function createGeminiWebExecutor(
           runOptions.config,
           geminiAuthuser,
           log,
+          { names: appNames, consent: appConsent },
         );
         const tookMs = Date.now() - startTime;
         let answerMarkdown = browserResult.text;
@@ -527,6 +542,13 @@ export function createGeminiWebExecutor(
           answerTokens: estimateTokenCount(browserResult.text),
           answerChars: browserResult.text.length,
         };
+        if (appNames.length > 0 || geminiOptions.appConsent) {
+          result.geminiApps = {
+            apps: appNames,
+            consent: appConsent,
+            approvals: browserResult.appApprovals ?? 0,
+          };
+        }
         const selection = browserResult.gemini4Selection;
         if (gemini4Model && selection) {
           const capturedAt = new Date().toISOString();

@@ -248,6 +248,7 @@ export async function performSessionRun({
           archive: result.archive,
           modelSelection: result.modelSelection,
           thinkingSelection: result.thinkingSelection,
+          geminiApps: result.geminiApps,
           providerNativeCapture: result.providerNativeCapture,
           warnings: browserWarnings.length > 0 ? browserWarnings : undefined,
         },

@@ -16,6 +16,8 @@ export type BrowserExecutorOptions = Pick<
   | "geminiShowThoughts"
   | "geminiAllowModelFallback"
   | "geminiBrowserMode"
+  | "geminiApps"
+  | "geminiAppConsent"
 >;
 
 export async function resolveBrowserExecutor(
@@ -31,7 +33,13 @@ export async function resolveBrowserExecutor(
   if (options.geminiBrowserMode && options.geminiBrowserMode !== "auto" && provider !== "gemini") {
     throw new Error("Explicit Gemini browser transport requires a Gemini model.");
   }
+  if ((options.geminiApps?.length || options.geminiAppConsent) && provider !== "gemini") {
+    throw new Error("--gemini-app requires a Gemini model.");
+  }
   if (remote) {
+    if (options.geminiApps?.length || options.geminiAppConsent) {
+      throw new Error("Gemini apps are supported with local Chrome only; omit --remote-host.");
+    }
     if (options.geminiBrowserMode && options.geminiBrowserMode !== "auto") {
       throw new Error(
         "Explicit Gemini browser transport is supported with local Chrome only; omit --remote-host.",
@@ -52,6 +60,8 @@ export async function resolveBrowserExecutor(
       showThoughts: options.geminiShowThoughts,
       allowModelFallback: options.geminiAllowModelFallback,
       browserMode: options.geminiBrowserMode,
+      apps: options.geminiApps,
+      appConsent: options.geminiAppConsent,
     });
   }
   if (provider === "claude" || provider === "grok") {

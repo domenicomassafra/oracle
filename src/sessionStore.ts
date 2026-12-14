@@ -151,6 +151,7 @@ export type {
   BrowserModelSelectionEvidence,
   BrowserModelSelectionEvidenceStatus,
   BrowserThinkingSelectionEvidence,
+  GeminiAppsEvidence,
   BrowserThinkingSelectionStatus,
   BrowserRunWarning,
   SessionTransportMetadata,

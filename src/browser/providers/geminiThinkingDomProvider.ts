@@ -21,6 +21,11 @@ interface GeminiDomProviderState {
   thinkingMode?: "deep-think" | "extended-thinking";
   gemini4?: { tier: Gemini4DomTier; level: Gemini4DomThinkingLevel };
   gemini4Result?: Gemini4DomSelectionResult;
+  /** Connected apps to mention before the prompt. */
+  apps?: string[];
+  /** never: stop on a tool consent prompt; once: click only "Allow once". */
+  appConsent?: "never" | "once";
+  appConsentApprovals?: number;
   inputTimeoutMs?: number;
   timeoutMs?: number;
 }
@@ -404,9 +409,126 @@ async function selectMode(ctx: ProviderDomFlowContext): Promise<void> {
   }
 }
 
+const APP_POLL_INTERVAL_MS = 500;
+const APP_MENU_TIMEOUT_MS = 10_000;
+const APP_CONSENT_ALLOW_ONCE = ["consenti una volta", "allow once"];
+
+async function pollEvaluate<T>(
+  ctx: ProviderDomFlowContext,
+  expression: string,
+  done: (value: T | undefined) => boolean,
+  timeoutMs: number,
+): Promise<T | undefined> {
+  const attempts = Math.max(1, Math.ceil(timeoutMs / APP_POLL_INTERVAL_MS));
+  let value = await ctx.evaluate<T>(expression);
+  for (let i = 1; i < attempts && !done(value); i += 1) {
+    await ctx.delay(APP_POLL_INTERVAL_MS);
+    value = await ctx.evaluate<T>(expression);
+  }
+  return value;
+}
+
+function focusEditorAtEndExpression(inputSelector: string, clear: boolean): string {
+  return `(() => {
+    const editor = document.querySelector(${inputSelector});
+    if (!(editor instanceof HTMLElement)) return 'no-editor';
+    editor.focus();
+    ${clear ? "editor.textContent = '';" : ""}
+    if (typeof document.createRange === 'function' && typeof getSelection === 'function') {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+    return 'focused';
+  })()`;
+}
+
+/**
+ * Mention connected Gemini apps (e.g. "Computer MCP") the way a user does: type "@<first word>",
+ * click the menu entry whose text is exactly the app name, and confirm the chip in the editor.
+ */
+async function typePromptWithApps(
+  ctx: ProviderDomFlowContext,
+  apps: string[],
+  insertText: (text: string) => Promise<void>,
+): Promise<void> {
+  const inputSelector = asSelectorLiteral(GEMINI_THINKING_SELECTORS.input);
+  const editorText = `(() => {
+    const editor = document.querySelector(${inputSelector});
+    return editor instanceof HTMLElement ? (editor.textContent || '') : null;
+  })()`;
+  for (const [index, app] of apps.entries()) {
+    const focused = await ctx.evaluate<string>(
+      focusEditorAtEndExpression(inputSelector, index === 0),
+    );
+    if (focused !== "focused") {
+      throw new Error(`Failed to type Gemini prompt (status=${focused ?? "unknown"}).`);
+    }
+    await insertText(`@${app.split(/\s+/)[0]}`);
+    const pickExpression = `(() => {
+      const normalize = (value) => (value || '').replace(/[\\uFEFF\\s]+/g, ' ').trim().toLowerCase();
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]'))
+        .filter((item) => item instanceof HTMLElement && item.getClientRects().length > 0);
+      const matches = items.filter((item) => normalize(item.textContent) === ${JSON.stringify(app.toLowerCase())});
+      if (matches.length === 1) {
+        matches[0].click();
+        return JSON.stringify({ status: 'clicked' });
+      }
+      return JSON.stringify({
+        status: matches.length > 1 ? 'ambiguous' : 'missing',
+        offered: items.map((item) => normalize(item.textContent)).slice(0, 10),
+      });
+    })()`;
+    const raw = await pollEvaluate<string>(
+      ctx,
+      pickExpression,
+      (value) => typeof value === "string" && value.includes('"clicked"'),
+      APP_MENU_TIMEOUT_MS,
+    );
+    const picked = JSON.parse(raw ?? "{}") as { status?: string; offered?: string[] };
+    if (picked.status !== "clicked") {
+      throw new Error(
+        `Gemini app menu does not offer exactly "${app}" (${picked.status ?? "missing"}; offered: ${picked.offered?.join(", ") || "none"}); not sending.`,
+      );
+    }
+    const chipText = await pollEvaluate<string | null>(
+      ctx,
+      editorText,
+      (value) => Boolean(value?.includes(app)),
+      5_000,
+    );
+    if (!chipText?.includes(app)) {
+      throw new Error(`Gemini app "${app}" did not appear as a chip in the prompt; not sending.`);
+    }
+    ctx.log?.(`[gemini-web] Mentioned Gemini app "${app}".`);
+  }
+  await ctx.evaluate<string>(focusEditorAtEndExpression(inputSelector, false));
+  await insertText(` ${ctx.prompt}`);
+  const finalText = (await ctx.evaluate<string | null>(editorText)) ?? "";
+  const withoutChips = apps.reduce((text, app) => text.replace(app, ""), finalText);
+  if (
+    !apps.every((app) => finalText.includes(app)) ||
+    withoutChips.replace(/[\uFEFF\s]+/g, "").length === 0
+  ) {
+    throw new Error("Gemini prompt with app mentions did not type correctly; not sending.");
+  }
+  await ctx.delay(500);
+}
+
 async function typePrompt(ctx: ProviderDomFlowContext): Promise<void> {
   ctx.log?.("[gemini-web] Typing prompt...");
   const inputSelector = asSelectorLiteral(GEMINI_THINKING_SELECTORS.input);
+  const apps = ((ctx.state as GeminiDomProviderState | undefined)?.apps ?? []).filter(Boolean);
+  if (apps.length > 0) {
+    if (!ctx.insertText) {
+      throw new Error("Gemini app mentions need trusted text insertion (CDP Input domain).");
+    }
+    await typePromptWithApps(ctx, apps, ctx.insertText);
+    return;
+  }
   if (ctx.insertText) {
     // Gemini's Quill editor ignores synthetic execCommand input; use trusted insertion.
     const focusResult = await ctx.evaluate<string>(
@@ -499,6 +621,14 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
         const turns = document.querySelectorAll(${responseTurnSel});
         if (turns.length === 0) return JSON.stringify({ status: 'waiting' });
         const lastTurn = turns[turns.length - 1];
+        // A tool consent card can sit in an otherwise "complete" turn: it is never the answer.
+        const allowOnce = Array.from(lastTurn.querySelectorAll('button')).filter((button) =>
+          ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((button.textContent || '').trim().toLowerCase()) &&
+          !button.hasAttribute('data-oracle-consented'));
+        if (allowOnce.length > 0) {
+          const question = (lastTurn.textContent || '').match(/(consenti a gemini di usare|allow gemini to use)[^?]*\\?/i);
+          return JSON.stringify({ status: 'consent', question: question ? question[0] : null });
+        }
         const footer = lastTurn.querySelector(${responseCompleteSel});
         const content = lastTurn.querySelector(${responseTextSel});
         const text = content?.textContent?.trim() ?? '';
@@ -518,8 +648,19 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
       })()`,
     );
 
+    let parsed: { status?: string; text?: string; question?: string | null } = {};
     try {
-      const parsed = JSON.parse(payload ?? "{}") as { status?: string; text?: string };
+      parsed = JSON.parse(payload ?? "{}") as typeof parsed;
+    } catch {
+      // ignore parse errors while polling
+    }
+    // Outside the parse guard: a refused consent must stop the run.
+    if (parsed.status === "consent") {
+      await handleAppConsent(ctx, parsed.question ?? null, responseTurnSel);
+      await ctx.delay(1_500);
+      continue;
+    }
+    {
       if (parsed.status === "done" && typeof parsed.text === "string" && parsed.text.length > 0) {
         responseText = parsed.text;
         break;
@@ -531,8 +672,6 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
         );
         lastLog = now;
       }
-    } catch {
-      // ignore parse errors while polling
     }
     await ctx.delay(3_000);
   }
@@ -543,6 +682,42 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
     );
   }
   return { text: responseText };
+}
+
+async function handleAppConsent(
+  ctx: ProviderDomFlowContext,
+  question: string | null,
+  responseTurnSel: string,
+): Promise<void> {
+  const state = ctx.state as GeminiDomProviderState | undefined;
+  const label = question ?? "a tool call";
+  if (state?.appConsent !== "once") {
+    throw new Error(
+      `Gemini app tool consent required ("${label}"); not approving. Rerun with --gemini-app-consent once to allow each call once.`,
+    );
+  }
+  // Only the exact "Allow once" button: never "Always allow".
+  const clicked = await ctx.evaluate<string>(
+    `(() => {
+      const turns = document.querySelectorAll(${responseTurnSel});
+      const lastTurn = turns[turns.length - 1];
+      if (!lastTurn) return 'no-turn';
+      const button = Array.from(lastTurn.querySelectorAll('button')).find((candidate) =>
+        ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((candidate.textContent || '').trim().toLowerCase()) &&
+        !candidate.hasAttribute('data-oracle-consented'));
+      if (!(button instanceof HTMLElement)) return 'not-found';
+      button.setAttribute('data-oracle-consented', 'true');
+      button.click();
+      return 'clicked';
+    })()`,
+  );
+  if (clicked !== "clicked") {
+    throw new Error(
+      `Unable to click "Allow once" for Gemini app tool consent (${clicked ?? "unknown"}).`,
+    );
+  }
+  if (state) state.appConsentApprovals = (state.appConsentApprovals ?? 0) + 1;
+  ctx.log?.(`[gemini-web] Allowed once: ${label}`);
 }
 
 async function extractThoughts(ctx: ProviderDomFlowContext): Promise<string | null> {

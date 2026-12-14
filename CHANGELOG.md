@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.5 - 2026-12-14
+
+**Highlights:** Let Gemini DOM runs use a connected Gemini app such as "Computer MCP", with explicit tool consent.
+
+- Gemini web: `--gemini-app <name>` (repeatable) types `@<name>` in the Gemini editor, clicks the menu entry whose text is exactly the app name, and verifies the chip before the prompt; a missing or ambiguous entry stops the run. DOM transport only (`gemini-4-*` or `--gemini-browser-mode dom`), local Chrome only.
+- Gemini web: `--gemini-app-consent never|once` (default `never`). `never` stops with "tool consent required" when Gemini asks to use a tool, without clicking; `once` clicks only "Consenti una volta" / "Allow once" for each request (never "Always allow") and records the approval count in session metadata. A pending consent card no longer counts as a finished answer.
+
 ## 0.26.4 - 2026-12-14
 
 **Highlights:** Run Gemini 4 Hydrogen and Neon from the Gemini web mode picker with a verified Thinking level.
