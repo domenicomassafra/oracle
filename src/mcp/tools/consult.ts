@@ -34,6 +34,7 @@ import { applyConsultPreset } from "../consultPresets.js";
 import { loadUserConfig, type UserConfig, withoutGeminiAuthuser } from "../../config.js";
 import { resolveNotificationSettings } from "../../cli/notifier.js";
 import {
+  assertBrowserThinkingTarget,
   isGpt6ProAlias,
   mapModelToBrowserLabel,
   resolveBrowserModelLabel,
@@ -380,6 +381,13 @@ export function buildConsultBrowserConfig({
     requestedModel: inputModel,
     modelStrategy,
   });
+  const thinkingTime =
+    browserThinkingTime ??
+    (isGpt6ProAlias(inputModel) ? defaultThinkingTime : undefined) ??
+    configuredThinkingTime ??
+    defaultThinkingTime;
+  const desiredModel = desiredModelLabel || mapModelToBrowserLabel(runModel);
+  assertBrowserThinkingTarget(desiredModel, thinkingTime, modelStrategy);
 
   return {
     ...configuredBrowser,
@@ -397,15 +405,11 @@ export function buildConsultBrowserConfig({
     manualLoginProfileDir: manualLogin
       ? ((envProfileDir || configuredBrowser.manualLoginProfileDir) ?? null)
       : null,
-    thinkingTime:
-      browserThinkingTime ??
-      (isGpt6ProAlias(inputModel) ? defaultThinkingTime : undefined) ??
-      configuredThinkingTime ??
-      defaultThinkingTime,
+    thinkingTime,
     modelStrategy,
     researchMode: browserResearchMode ?? configuredBrowser.researchMode,
     archiveConversations: browserArchive ?? configuredBrowser.archiveConversations,
-    desiredModel: desiredModelLabel || mapModelToBrowserLabel(runModel),
+    desiredModel,
     modelIsImplicitDefault: !inputModel && !userConfig.model && !browserModelLabel,
   };
 }
