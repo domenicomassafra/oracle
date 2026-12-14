@@ -202,7 +202,7 @@ export interface BrowserThinkingSelectionEvidence {
   strictFailClosed: boolean;
   targetModelKind?: string | null;
   observedModelKind?: string | null;
-  source: "chatgpt-thinking-picker" | "gemini-mode-picker";
+  source: "chatgpt-thinking-picker" | "gemini-mode-picker" | "provider-web";
   capturedAt: string;
 }
 
