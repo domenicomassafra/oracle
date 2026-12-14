@@ -17,6 +17,9 @@ export const CLAUDE_COMPOSER_SELECTOR = '[contenteditable="true"][data-testid="c
 export const GROK_COMPOSER_SELECTOR =
   '[data-query-bar-editor][contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"][role="combobox"]';
 
+/** Used when the run has no browser timeout; Extra/Max effort can think for minutes. */
+const DEFAULT_RESPONSE_TIMEOUT_MS = 20 * 60_000;
+
 /** Claude web rows that need purchased usage credits: refused, never clicked. */
 const PAID_CLAUDE_WEB_MODELS = new Set(["Fable 5.2"]);
 
@@ -600,9 +603,48 @@ async function waitForComposer(page: Page, selector: string, timeout = 30_000): 
   await page.waitForSelector(selector, { timeout });
 }
 
-async function submitClaude(page: Page, prompt: string): Promise<string> {
+function countClaudeResponsesInPage(): number {
+  const current = document.querySelectorAll('[data-testid="assistant-message"]');
+  return current.length > 0
+    ? current.length
+    : document.querySelectorAll(".font-claude-response").length;
+}
+
+/** True once the newest Claude answer (after `before` answers) has finished streaming. */
+export function claudeResponseDoneInPage(before: number): boolean {
+  const current = Array.from(document.querySelectorAll('[data-testid="assistant-message"]'));
+  const responses =
+    current.length > 0 ? current : Array.from(document.querySelectorAll(".font-claude-response"));
+  if (responses.length <= before) return false;
+  const latest = responses.at(-1);
+  const streaming =
+    latest?.getAttribute("data-is-streaming") ??
+    latest?.parentElement?.getAttribute("data-is-streaming");
+  return streaming === "false" && Boolean(latest?.textContent?.trim());
+}
+
+/** Newest Claude answer: its .standard-markdown blocks, without the sr-only "Claude replied" heading. */
+export function readLatestClaudeAnswerInPage(): string {
+  const current = Array.from(document.querySelectorAll('[data-testid="assistant-message"]'));
+  const responses =
+    current.length > 0 ? current : Array.from(document.querySelectorAll(".font-claude-response"));
+  const latest = responses.at(-1);
+  if (!latest) return "";
+  const textOf = (node: Element) =>
+    ((node as Element & { innerText?: string }).innerText ?? node.textContent ?? "").trim();
+  const blocks = Array.from(latest.querySelectorAll(".standard-markdown"));
+  if (blocks.length > 0) return blocks.map(textOf).filter(Boolean).join("\n\n");
+  let text = textOf(latest);
+  for (const hidden of Array.from(latest.querySelectorAll(".sr-only"))) {
+    const hiddenText = textOf(hidden);
+    if (hiddenText) text = text.replace(hiddenText, "");
+  }
+  return text.trim();
+}
+
+async function submitClaude(page: Page, prompt: string, timeoutMs: number): Promise<string> {
   await waitForComposer(page, CLAUDE_COMPOSER_SELECTOR);
-  const initialCount = await page.$$eval(".font-claude-response", (nodes) => nodes.length);
+  const initialCount = await page.evaluate(countClaudeResponsesInPage);
   const typed = await page.evaluate(
     ({ value, selector }) => {
       const editor = document.querySelector(selector);
@@ -621,21 +663,9 @@ async function submitClaude(page: Page, prompt: string): Promise<string> {
   );
   if (!typed) throw new Error("Claude prompt composer is not ready.");
   await page.keyboard.press("Enter");
-  await page.waitForFunction(
-    (before) => {
-      const responses = Array.from(document.querySelectorAll(".font-claude-response"));
-      if (responses.length <= before) return false;
-      const latest = responses.at(-1);
-      const container = latest?.parentElement;
-      return (
-        container?.getAttribute("data-is-streaming") === "false" &&
-        Boolean(latest?.textContent?.trim())
-      );
-    },
-    { timeout: 120_000 },
-    initialCount,
-  );
-  return page.$eval(".font-claude-response:last-of-type", (node) => node.textContent?.trim() ?? "");
+  // Extra/Max effort can think for many minutes: follow the run's timeout.
+  await page.waitForFunction(claudeResponseDoneInPage, { timeout: timeoutMs }, initialCount);
+  return page.evaluate(readLatestClaudeAnswerInPage);
 }
 
 /** Latest Grok answer without the "Grok" header line that innerText/textContent include. */
@@ -647,7 +677,7 @@ export function readLatestGrokAnswer(nodes: Element[]): string {
   return lines.join("\n").trim();
 }
 
-async function submitGrok(page: Page, prompt: string): Promise<string> {
+async function submitGrok(page: Page, prompt: string, timeoutMs: number): Promise<string> {
   await closeGrokOverlays(page);
   // A fresh tab takes seconds to hydrate the SPA composer; never race it with a fixed sleep.
   await waitForComposer(page, GROK_COMPOSER_SELECTOR);
@@ -691,7 +721,7 @@ async function submitGrok(page: Page, prompt: string): Promise<string> {
       const responses = Array.from(document.querySelectorAll('[data-testid="assistant-message"]'));
       return responses.length > before && Boolean(responses.at(-1)?.textContent?.trim());
     },
-    { timeout: 120_000 },
+    { timeout: timeoutMs },
     initialCount,
   );
   let previous = "";
@@ -761,6 +791,11 @@ export function createProviderWebExecutor(): (
         log: runOptions.log,
       };
       const strict = runOptions.config?.modelStrategy === "strict";
+      const configuredTimeout = runOptions.config?.timeoutMs;
+      const responseTimeoutMs =
+        typeof configuredTimeout === "number" && Number.isFinite(configuredTimeout)
+          ? Math.max(30_000, configuredTimeout)
+          : DEFAULT_RESPONSE_TIMEOUT_MS;
       const capturedAt = () => new Date().toISOString();
       let selectedLabel = target.label;
       let selectionStatus: "already-selected" | "switched" = "switched";
@@ -786,7 +821,7 @@ export function createProviderWebExecutor(): (
             capturedAt: capturedAt(),
           };
         }
-        answerText = await submitClaude(page, runOptions.prompt);
+        answerText = await submitClaude(page, runOptions.prompt, responseTimeoutMs);
       } else {
         await closeGrokOverlays(page);
         const selection = await selectGrokMode(driver);
@@ -796,7 +831,7 @@ export function createProviderWebExecutor(): (
         selectionStatus = selection.status;
         selectionVerified = false;
         runOptions.log?.(`[grok-web] Verified mode ${selection.buttonLabel} in the picker.`);
-        answerText = await submitGrok(page, runOptions.prompt);
+        answerText = await submitGrok(page, runOptions.prompt, responseTimeoutMs);
       }
       const tookMs = Date.now() - startedAt;
       const selectionLabel = selectionVerified ? selectedLabel : `${selectedLabel} (unverified)`;
