@@ -135,6 +135,9 @@ function modeMatcher(ctx: ProviderDomFlowContext): string {
   };`;
 }
 
+const GEMINI4_POLL_INTERVAL_MS = 500;
+const GEMINI4_MENU_TIMEOUT_MS = 10_000;
+const GEMINI4_SUBMENU_RETRY_MS = 2_000;
 const GEMINI4_TIERS: readonly Gemini4DomTier[] = ["Hydrogen", "Neon", "Carbon"];
 const GEMINI4_LEVEL_TERMS: Record<Gemini4DomThinkingLevel, string[]> = {
   low: ["low", "basso", "bassa"],
@@ -210,15 +213,34 @@ async function selectGemini4Mode(
   const levelLabel = GEMINI4_LEVEL_LABELS[level];
   const helpers = gemini4PageHelpers(tier, level);
   const run = (body: string) => ctx.evaluate<string>(`(() => { ${helpers} ${body} })()`);
+  // Gemini renders the picker and its menus after the editor: poll instead of fixed waits.
+  const poll = async (
+    attempt: () => Promise<string | undefined>,
+    done: (result: string | undefined) => boolean,
+    timeoutMs: number,
+  ): Promise<string | undefined> => {
+    const attempts = Math.max(1, Math.ceil(timeoutMs / GEMINI4_POLL_INTERVAL_MS));
+    let result: string | undefined;
+    for (let i = 0; i < attempts; i++) {
+      result = await attempt();
+      if (done(result)) return result;
+      if (i < attempts - 1) await ctx.delay(GEMINI4_POLL_INTERVAL_MS);
+    }
+    return result;
+  };
   const openPicker = async () => {
-    const result = await run(`const buttons = modeButtons();
-      if (buttons.length !== 1) return 'not-found-or-ambiguous';
-      if (buttons[0].getAttribute('aria-expanded') !== 'true') buttons[0].click();
-      return 'open';`);
+    const result = await poll(
+      () =>
+        run(`const buttons = modeButtons();
+          if (buttons.length !== 1) return 'not-found-or-ambiguous';
+          if (buttons[0].getAttribute('aria-expanded') !== 'true') buttons[0].click();
+          return 'open';`),
+      (value) => value === "open",
+      readTimeouts(ctx).uiTimeoutMs,
+    );
     if (result !== "open") {
       throw new Error("Unable to open the Gemini mode picker (bard-mode-menu-button not found).");
     }
-    await ctx.delay(1_000);
   };
   const closePicker = async () => {
     await ctx.evaluate<string>(
@@ -238,28 +260,38 @@ async function selectGemini4Mode(
         if (items.length !== 1) return 'not-found-or-ambiguous';
         if (items[0].getAttribute('aria-expanded') !== 'true') items[0].click();
         return 'open';`);
-    let result = await open();
+    const isOpen = (value: string | undefined) => value === "open";
+    let result = await poll(open, isOpen, GEMINI4_SUBMENU_RETRY_MS);
     if (result !== "open") {
       // Picking a tier may close the menu: reopen it once.
       await closePicker();
       await openPicker();
-      result = await open();
+      result = await poll(open, isOpen, GEMINI4_MENU_TIMEOUT_MS);
     }
     if (result !== "open") {
       throw new Error('Gemini mode picker has no unique "Thinking level" entry; not sending.');
     }
-    await ctx.delay(800);
   };
   const pick = (matcher: "matchesTier" | "matchesLevel") =>
-    run(`const items = options(${matcher});
-      if (items.length !== 1) return 'not-found-or-ambiguous';
-      if (isUnavailable(items[0])) return 'unavailable';
-      if (items[0].getAttribute('aria-checked') === 'true') return 'already-selected';
-      items[0].click();
-      return 'switched';`);
+    poll(
+      () =>
+        run(`const items = options(${matcher});
+          if (items.length !== 1) return 'not-found-or-ambiguous';
+          if (isUnavailable(items[0])) return 'unavailable';
+          if (items[0].getAttribute('aria-checked') === 'true') return 'already-selected';
+          items[0].click();
+          return 'switched';`),
+      (value) => value !== "not-found-or-ambiguous",
+      GEMINI4_MENU_TIMEOUT_MS,
+    );
   const readChecked = (matcher: "matchesTier" | "matchesLevel") =>
-    run(`const items = options(${matcher});
-      return items.length === 1 && items[0].getAttribute('aria-checked') === 'true' ? 'checked' : 'unconfirmed';`);
+    poll(
+      () =>
+        run(`const items = options(${matcher});
+          return items.length === 1 && items[0].getAttribute('aria-checked') === 'true' ? 'checked' : 'unconfirmed';`),
+      (value) => value === "checked",
+      GEMINI4_MENU_TIMEOUT_MS,
+    );
 
   ctx.log?.(`[gemini-web] Selecting Gemini 4 ${tier} with ${levelLabel} thinking level...`);
   await openPicker();

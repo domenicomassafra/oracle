@@ -152,6 +152,43 @@ describe("openGeminiBrowserSession", () => {
     },
   );
 
+  it.each([
+    ["closes the owned tab of a failed run when the browser is kept by default", {}, true],
+    [
+      "keeps the tab of a failed run with explicit --browser-keep-browser",
+      { keepBrowser: true },
+      false,
+    ],
+  ] as const)("%s", async (_name, keepConfig, expectClosed) => {
+    connectWithNewTab.mockResolvedValueOnce({ targetId: "owned-tab", client: { close: vi.fn() } });
+    const { openGeminiBrowserSession } =
+      await import("../../src/gemini-web/browserSessionManager.js");
+    const session = await openGeminiBrowserSession({
+      browserConfig: { ...keepConfig, manualLoginProfileDir: tempRoot },
+      keepBrowserDefault: true,
+      purpose: "fixture",
+    });
+    await session.close({ discardTab: true });
+    if (expectClosed) {
+      expect(closeTab).toHaveBeenCalledWith(9222, "owned-tab", expect.any(Function));
+    } else {
+      expect(closeTab).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps the owned tab after a successful run when the browser is kept", async () => {
+    connectWithNewTab.mockResolvedValueOnce({ targetId: "owned-tab", client: { close: vi.fn() } });
+    const { openGeminiBrowserSession } =
+      await import("../../src/gemini-web/browserSessionManager.js");
+    const session = await openGeminiBrowserSession({
+      browserConfig: { manualLoginProfileDir: tempRoot },
+      keepBrowserDefault: true,
+      purpose: "fixture",
+    });
+    await session.close();
+    expect(closeTab).not.toHaveBeenCalled();
+  });
+
   it("prefers an explicit manual-login profile dir over the environment", async () => {
     const explicitDir = path.join(tempRoot, "explicit-profile");
     process.env.ORACLE_BROWSER_PROFILE_DIR = path.join(tempRoot, "env-profile");

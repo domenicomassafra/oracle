@@ -233,6 +233,7 @@ async function runGeminiThinkingViaBrowser(
     purpose,
     log,
   });
+  let succeeded = false;
   try {
     const client = session.client;
     const { Runtime, Page, Input } = client;
@@ -282,7 +283,10 @@ async function runGeminiThinkingViaBrowser(
     const domResult = await runProviderDomFlow(geminiThinkingDomProvider, flowContext);
 
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
-    if (target.kind !== "gemini-4") return domResult;
+    if (target.kind !== "gemini-4") {
+      succeeded = true;
+      return domResult;
+    }
     let gemini4PostCheck: GeminiDomRunResult["gemini4PostCheck"];
     try {
       gemini4PostCheck = await readGemini4ActiveTier(flowContext, target.tier);
@@ -294,13 +298,14 @@ async function runGeminiThinkingViaBrowser(
         `[gemini-web] After the answer the mode picker reads "${gemini4PostCheck.buttonLabel ?? "(unreadable)"}", not Gemini 4 ${target.tier}.`,
       );
     }
+    succeeded = true;
     return {
       ...domResult,
       gemini4Selection: state.gemini4Result as Gemini4DomSelectionResult | undefined,
       gemini4PostCheck,
     };
   } finally {
-    await session.close();
+    await session.close({ discardTab: !succeeded });
   }
 }
 

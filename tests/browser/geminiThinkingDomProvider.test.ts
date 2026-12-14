@@ -162,6 +162,7 @@ interface FakePickerOptions {
   ignoreLevelClick?: boolean;
   staleButtonLabel?: boolean;
   closeOnTierClick?: boolean;
+  buttonAppearsAfter?: number;
 }
 
 class PickerElement {
@@ -193,6 +194,7 @@ class PickerElement {
 function createFakePicker(options: FakePickerOptions = {}) {
   const page = { tier: "Neon", level: "medium", menuOpen: false, levelsOpen: false };
   const expressions: string[] = [];
+  let buttonLookups = 0;
   const closeAll = () => {
     page.menuOpen = false;
     page.levelsOpen = false;
@@ -263,7 +265,10 @@ function createFakePicker(options: FakePickerOptions = {}) {
     querySelector: (selector: string) =>
       selector.includes("ql-editor") ? editor : selector.includes("send-button") ? button : null,
     querySelectorAll: (selector: string) => {
-      if (selector.includes("bard-mode-menu-button")) return [button];
+      if (selector.includes("bard-mode-menu-button")) {
+        buttonLookups++;
+        return buttonLookups > (options.buttonAppearsAfter ?? 0) ? [button] : [];
+      }
       if (selector.includes('[role="menuitemradio"]')) return [...tiers, ...levels];
       if (selector.includes('[role="menuitem"]')) return [submenu];
       return [];
@@ -318,6 +323,23 @@ describe("Gemini 4 mode picker selection", () => {
     await geminiThinkingDomProvider.selectMode!(ctx);
     expect(picker.page).toMatchObject({ tier: "Neon", level: "low" });
     expect(ctx.state.gemini4Result).toMatchObject({ tierStatus: "already-selected" });
+  });
+
+  it("waits for the picker button rendered after the editor", async () => {
+    const picker = createFakePicker({ buttonAppearsAfter: 3 });
+    const ctx = picker.ctx("Neon", "high");
+    await geminiThinkingDomProvider.selectMode!(ctx);
+    expect(ctx.state.gemini4Result).toMatchObject({ tier: "Neon", level: "high", verified: true });
+  });
+
+  it("gives up on a missing picker button at the UI timeout", async () => {
+    const picker = createFakePicker({ buttonAppearsAfter: 1_000 });
+    const ctx = picker.ctx("Neon", "high");
+    ctx.state.inputTimeoutMs = 2_000;
+    await expect(geminiThinkingDomProvider.selectMode!(ctx)).rejects.toThrow(
+      "bard-mode-menu-button not found",
+    );
+    expect(picker.expressions.filter((e) => e.includes("bard-mode-menu-button")).length).toBe(4);
   });
 
   it("refuses an upsell tier without clicking it", async () => {
