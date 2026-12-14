@@ -1,6 +1,9 @@
 export interface GeminiWebOptions {
   allowModelFallback?: boolean;
   browserMode?: "auto" | "http" | "dom";
+  /** Connected apps to mention before the prompt (DOM transport only). */
+  apps?: string[];
+  appConsent?: "never" | "once";
   youtube?: string;
   generateImage?: string;
   editImage?: string;

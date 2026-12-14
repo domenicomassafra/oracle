@@ -206,6 +206,14 @@ export interface BrowserThinkingSelectionEvidence {
   capturedAt: string;
 }
 
+/** Gemini connected apps mentioned in the prompt and the tool consents Oracle gave. */
+export interface GeminiAppsEvidence {
+  apps: string[];
+  consent: "never" | "once";
+  /** Number of "Allow once" clicks; never "Always allow". */
+  approvals: number;
+}
+
 export interface BrowserRunWarning {
   code: string;
   severity: "warning";
@@ -220,6 +228,7 @@ export interface BrowserMetadata {
   archive?: BrowserArchiveResult;
   modelSelection?: BrowserModelSelectionEvidence;
   thinkingSelection?: BrowserThinkingSelectionEvidence;
+  geminiApps?: GeminiAppsEvidence;
   providerNativeCapture?: ProviderNativeCaptureSummary;
   warnings?: BrowserRunWarning[];
 }
@@ -336,6 +345,8 @@ export interface StoredRunOptions {
   geminiShowThoughts?: boolean;
   geminiAllowModelFallback?: boolean;
   geminiBrowserMode?: "auto" | "http" | "dom";
+  geminiApps?: string[];
+  geminiAppConsent?: "never" | "once";
 }
 
 export interface SessionMetadata {
@@ -824,6 +835,8 @@ export async function initializeSession(
       geminiShowThoughts: options.geminiShowThoughts,
       geminiAllowModelFallback: options.geminiAllowModelFallback,
       geminiBrowserMode: options.geminiBrowserMode,
+      geminiApps: options.geminiApps,
+      geminiAppConsent: options.geminiAppConsent,
     },
   };
   await ensureDir(modelsDir(sessionId));

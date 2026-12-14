@@ -4,6 +4,7 @@ import type Protocol from "devtools-protocol";
 import type {
   BrowserModelSelectionEvidence,
   BrowserThinkingSelectionEvidence,
+  GeminiAppsEvidence,
   BrowserRunWarning,
   BrowserRuntimeMetadata,
 } from "../sessionStore.js";
@@ -239,6 +240,7 @@ export interface BrowserRunResult {
   archive?: BrowserArchiveResult;
   modelSelection?: BrowserModelSelectionEvidence;
   thinkingSelection?: BrowserThinkingSelectionEvidence;
+  geminiApps?: GeminiAppsEvidence;
   providerNativeCapture?: ProviderNativeCaptureSummary;
   warnings?: BrowserRunWarning[];
   tookMs: number;

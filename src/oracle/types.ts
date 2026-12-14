@@ -255,6 +255,9 @@ export interface RunOracleOptions {
   geminiShowThoughts?: boolean;
   geminiAllowModelFallback?: boolean;
   geminiBrowserMode?: "auto" | "http" | "dom";
+  /** Connected Gemini apps mentioned before the prompt (Gemini DOM only). */
+  geminiApps?: string[];
+  geminiAppConsent?: "never" | "once";
   /**
    * Browser-only: submit these prompts sequentially after the initial answer in
    * the same ChatGPT conversation.

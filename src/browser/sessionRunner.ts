@@ -6,6 +6,7 @@ import { formatFinishLine } from "../oracle/finishLine.js";
 import type {
   BrowserModelSelectionEvidence,
   BrowserThinkingSelectionEvidence,
+  GeminiAppsEvidence,
   BrowserRunWarning,
   BrowserSessionConfig,
   BrowserRuntimeMetadata,
@@ -46,6 +47,7 @@ export interface BrowserExecutionResult {
   archive?: BrowserArchiveResult;
   modelSelection?: BrowserModelSelectionEvidence;
   thinkingSelection?: BrowserThinkingSelectionEvidence;
+  geminiApps?: GeminiAppsEvidence;
   providerNativeCapture?: ProviderNativeCaptureSummary;
   warnings?: BrowserRunWarning[];
   answerText: string;
@@ -441,6 +443,7 @@ async function executeAssembledBrowserSession({
     archive: browserResult.archive,
     modelSelection,
     thinkingSelection,
+    geminiApps: browserResult.geminiApps,
     providerNativeCapture: browserResult.providerNativeCapture,
     warnings,
     answerText,

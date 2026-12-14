@@ -187,6 +187,8 @@ interface CliOptions extends OptionValues {
   geminiShowThoughts?: boolean;
   geminiFallback?: boolean;
   geminiBrowserMode?: "auto" | "http" | "dom";
+  geminiApp?: string[];
+  geminiAppConsent?: "never" | "once";
   copyMarkdown?: boolean;
   copy?: boolean;
   verbose?: boolean;
@@ -979,6 +981,18 @@ program
       "Gemini browser transport: auto preserves existing routing; http forces the cookie client; dom explicitly opts into experimental text-only thinking UI automation (local Chrome only).",
     ).choices(["auto", "http", "dom"]),
   )
+  .addOption(
+    new Option(
+      "--gemini-app <name>",
+      'Mention a connected Gemini app (e.g. "Computer MCP") before the prompt; repeatable. Gemini DOM runs only.',
+    ).argParser(collectTextValues),
+  )
+  .addOption(
+    new Option(
+      "--gemini-app-consent <mode>",
+      'Gemini app tool consent prompts: never stops the run only if Gemini asks to use a tool; once clicks only "Allow once" for each request (never "Always allow"). Gemini decides whether to ask and may run tool calls without asking, which neither mode blocks: enforce limits on the MCP server.',
+    ).choices(["never", "once"]),
+  )
   .option(
     "--no-gemini-fallback",
     "Fail if the requested Gemini web model is unavailable instead of using Flash-Lite.",
@@ -1515,6 +1529,8 @@ function buildRunOptions(
     geminiShowThoughts: overrides.geminiShowThoughts ?? options.geminiShowThoughts,
     geminiAllowModelFallback: overrides.geminiAllowModelFallback ?? options.geminiFallback,
     geminiBrowserMode: overrides.geminiBrowserMode ?? options.geminiBrowserMode,
+    geminiApps: overrides.geminiApps ?? options.geminiApp,
+    geminiAppConsent: overrides.geminiAppConsent ?? options.geminiAppConsent,
     outputPath: overrides.outputPath ?? options.output,
     browserFollowUps: overrides.browserFollowUps ?? options.browserFollowUp ?? [],
     background: overrides.background ?? undefined,
@@ -1826,6 +1842,8 @@ function buildRunOptionsFromMetadata(metadata: SessionMetadata): RunOracleOption
     geminiShowThoughts: stored.geminiShowThoughts,
     geminiAllowModelFallback: stored.geminiAllowModelFallback,
     geminiBrowserMode: stored.geminiBrowserMode,
+    geminiApps: stored.geminiApps,
+    geminiAppConsent: stored.geminiAppConsent,
     outputPath: stored.outputPath,
     browserFollowUps: stored.browserFollowUps,
     background: stored.background,
@@ -2124,6 +2142,14 @@ async function runRootCommand(options: CliOptions): Promise<void> {
     normalizedMultiModels[0] ?? (isGemini ? resolveApiModel(cliModelArg) : resolvedModelCandidate);
   if (options.geminiBrowserMode && (engine !== "browser" || !isGemini)) {
     throw new Error("--gemini-browser-mode requires --engine browser and a Gemini model.");
+  }
+  if (
+    (options.geminiApp?.length || options.geminiAppConsent) &&
+    (engine !== "browser" || !isGemini)
+  ) {
+    throw new Error(
+      "--gemini-app and --gemini-app-consent require --engine browser and a Gemini model.",
+    );
   }
   // A user-config apiModel override (known models only) wins over Gemini alias
   // remapping and the bundled apiModel, so it becomes the on-wire request id.

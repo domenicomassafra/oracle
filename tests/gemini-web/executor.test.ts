@@ -279,6 +279,19 @@ describe("gemini-web executor", () => {
     },
   );
 
+  it("rejects Gemini apps outside the DOM transport", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await expect(
+      createGeminiWebExecutor({ apps: ["Computer MCP"] })({
+        prompt: "fixture",
+        model: "gemini-3.1-pro",
+        config: {},
+        log: () => {},
+      }),
+    ).rejects.toThrow("--gemini-app needs the Gemini DOM transport");
+    expect(getCookies).not.toHaveBeenCalled();
+  });
+
   it("uses the canonical model instead of a conflicting picker label", async () => {
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
     await createGeminiWebExecutor({})({
