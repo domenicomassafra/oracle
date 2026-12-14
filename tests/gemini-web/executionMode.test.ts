@@ -43,4 +43,34 @@ describe("Gemini transport selection", () => {
       }),
     ).toThrow("supports only");
   });
+  it("routes Gemini 4 tiers to DOM in auto mode", () => {
+    expect(selectGeminiExecutionMode({ model: "gemini-4-neon", attachmentPaths: [] }).mode).toBe(
+      "dom",
+    );
+    expect(
+      selectGeminiExecutionMode({
+        model: "gemini-4-hydrogen",
+        attachmentPaths: [],
+        browserMode: "dom",
+      }).mode,
+    ).toBe("dom");
+  });
+  it("rejects Gemini 4 over HTTP", () => {
+    expect(() =>
+      selectGeminiExecutionMode({
+        model: "gemini-4-neon",
+        attachmentPaths: [],
+        browserMode: "http",
+      }),
+    ).toThrow("HTTP routing is not verified");
+  });
+  it.each([
+    { attachmentPaths: ["fixture.txt"] },
+    { attachmentPaths: [], generateImagePath: "out.png" },
+    { attachmentPaths: [], generateVideoPath: "out.mp4" },
+  ])("rejects Gemini 4 attachments and media instead of using HTTP: %j", (operation) => {
+    expect(() => selectGeminiExecutionMode({ model: "gemini-4-neon", ...operation })).toThrow(
+      "text-only",
+    );
+  });
 });

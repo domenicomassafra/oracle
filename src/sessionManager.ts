@@ -178,7 +178,12 @@ export interface BrowserModelSelectionEvidence {
   strategy?: BrowserModelStrategy;
   status: BrowserModelSelectionEvidenceStatus;
   verified: boolean;
-  source: "chatgpt-model-picker" | "gemini-web-client" | "provider-web" | "config";
+  source:
+    | "chatgpt-model-picker"
+    | "gemini-web-client"
+    | "gemini-mode-picker"
+    | "provider-web"
+    | "config";
   capturedAt: string;
 }
 
@@ -197,7 +202,7 @@ export interface BrowserThinkingSelectionEvidence {
   strictFailClosed: boolean;
   targetModelKind?: string | null;
   observedModelKind?: string | null;
-  source: "chatgpt-thinking-picker";
+  source: "chatgpt-thinking-picker" | "gemini-mode-picker";
   capturedAt: string;
 }
 

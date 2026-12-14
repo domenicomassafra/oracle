@@ -20,8 +20,22 @@ import {
   saveFirstGeminiImageFromOutput,
   waitForGeminiVideoUrl,
 } from "./client.js";
-import { geminiThinkingDomProvider } from "../browser/providers/index.js";
-import { resolveGeminiWebModel, type GeminiWebModelId } from "./models.js";
+import {
+  geminiThinkingDomProvider,
+  readGemini4ActiveTier,
+  type Gemini4DomSelectionResult,
+} from "../browser/providers/index.js";
+import {
+  GEMINI_4_WEB_TIERS,
+  isGemini4WebModel,
+  resolveGemini4ThinkingLevel,
+  resolveGemini4WebModel,
+  resolveGeminiWebModel,
+  type Gemini4ThinkingLevel,
+  type Gemini4WebModelId,
+  type Gemini4WebTier,
+  type GeminiWebModelId,
+} from "./models.js";
 import type { GeminiWebOptions, GeminiWebResponse } from "./types.js";
 import { openGeminiBrowserSession } from "./browserSessionManager.js";
 import { selectGeminiExecutionMode } from "./executionMode.js";
@@ -194,17 +208,29 @@ async function loadGeminiCookiesFromCDP(
   }
 }
 
+type GeminiDomTarget =
+  | { kind: "deep-think" | "extended-thinking" }
+  | { kind: "gemini-4"; tier: Gemini4WebTier; level: Gemini4ThinkingLevel };
+
+interface GeminiDomRunResult {
+  text: string;
+  thoughts: string | null;
+  gemini4Selection?: Gemini4DomSelectionResult;
+  gemini4PostCheck?: { confirmed: boolean; buttonLabel: string | null };
+}
+
 async function runGeminiThinkingViaBrowser(
   prompt: string,
-  thinkingMode: "deep-think" | "extended-thinking",
+  target: GeminiDomTarget,
   browserConfig: BrowserRunOptions["config"],
   authuser: string | undefined,
   log?: BrowserLogger,
-): Promise<{ text: string; thoughts: string | null }> {
+): Promise<GeminiDomRunResult> {
+  const purpose = target.kind === "gemini-4" ? `Gemini 4 ${target.tier}` : `Gemini ${target.kind}`;
   const session = await openGeminiBrowserSession({
     browserConfig,
     keepBrowserDefault: true,
-    purpose: `Gemini ${thinkingMode}`,
+    purpose,
     log,
   });
   try {
@@ -237,20 +263,34 @@ async function runGeminiThinkingViaBrowser(
       resolveGeminiAccountPathPrefix(currentUrl, authuser);
     }
 
-    const domResult = await runProviderDomFlow(geminiThinkingDomProvider, {
-      prompt,
-      evaluate,
-      delay,
-      log,
-      state: {
-        thinkingMode,
-        inputTimeoutMs: browserConfig?.inputTimeoutMs,
-        timeoutMs: browserConfig?.timeoutMs,
-      },
-    });
+    const state: Record<string, unknown> = {
+      inputTimeoutMs: browserConfig?.inputTimeoutMs,
+      timeoutMs: browserConfig?.timeoutMs,
+      ...(target.kind === "gemini-4"
+        ? { gemini4: { tier: target.tier, level: target.level } }
+        : { thinkingMode: target.kind }),
+    };
+    const flowContext = { prompt, evaluate, delay, log, state };
+    const domResult = await runProviderDomFlow(geminiThinkingDomProvider, flowContext);
 
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
-    return domResult;
+    if (target.kind !== "gemini-4") return domResult;
+    let gemini4PostCheck: GeminiDomRunResult["gemini4PostCheck"];
+    try {
+      gemini4PostCheck = await readGemini4ActiveTier(flowContext, target.tier);
+    } catch {
+      gemini4PostCheck = { confirmed: false, buttonLabel: null };
+    }
+    if (!gemini4PostCheck.confirmed) {
+      log?.(
+        `[gemini-web] After the answer the mode picker reads "${gemini4PostCheck.buttonLabel ?? "(unreadable)"}", not Gemini 4 ${target.tier}.`,
+      );
+    }
+    return {
+      ...domResult,
+      gemini4Selection: state.gemini4Result as Gemini4DomSelectionResult | undefined,
+      gemini4PostCheck,
+    };
   } finally {
     await session.close();
   }
@@ -404,14 +444,18 @@ export function createGeminiWebExecutor(
 
     log?.("[gemini-web] Starting Gemini web executor (TypeScript)");
 
-    const model: GeminiWebModelId = resolveGeminiWebModel(
-      runOptions.model ?? runOptions.config?.desiredModel,
-      log,
-      {
+    const requestedModel = runOptions.model ?? runOptions.config?.desiredModel;
+    const gemini4Model: Gemini4WebModelId | null = resolveGemini4WebModel(requestedModel);
+    const model: GeminiWebModelId | Gemini4WebModelId =
+      gemini4Model ??
+      resolveGeminiWebModel(requestedModel, log, {
         allowFallback:
           geminiOptions.browserMode !== "dom" && geminiOptions.allowModelFallback !== false,
-      },
-    );
+      });
+    // Resolve the level before any browser work so unsupported levels fail early.
+    const gemini4Level = gemini4Model
+      ? resolveGemini4ThinkingLevel(runOptions.config?.thinkingTime)
+      : null;
     const geminiAuthuser = await resolveGeminiAuthuser();
     const generateImagePath = resolveInvocationPath(geminiOptions.generateImage);
     const editImagePath = resolveInvocationPath(geminiOptions.editImage);
@@ -445,12 +489,14 @@ export function createGeminiWebExecutor(
     const domClient: IGeminiExecutionClient = {
       mode: "dom",
       execute: async () => {
-        const thinkingMode =
-          model === "gemini-3-pro-deep-think" ? "deep-think" : "extended-thinking";
-        log?.(`[gemini-web] Using browser DOM automation for ${thinkingMode}.`);
+        const target: GeminiDomTarget =
+          gemini4Model && gemini4Level
+            ? { kind: "gemini-4", tier: GEMINI_4_WEB_TIERS[gemini4Model], level: gemini4Level }
+            : { kind: model === "gemini-3-pro-deep-think" ? "deep-think" : "extended-thinking" };
+        log?.(`[gemini-web] Using browser DOM automation for ${target.kind}.`);
         const browserResult = await runGeminiThinkingViaBrowser(
           prompt,
-          thinkingMode,
+          target,
           runOptions.config,
           geminiAuthuser,
           log,
@@ -461,19 +507,58 @@ export function createGeminiWebExecutor(
           answerMarkdown = `## Thinking\n\n${browserResult.thoughts}\n\n## Response\n\n${browserResult.text}`;
         }
         log?.(`[gemini-web] Completed in ${tookMs}ms`);
-        return {
+        const result: BrowserRunResult = {
           answerText: browserResult.text,
           answerMarkdown,
           tookMs,
           answerTokens: estimateTokenCount(browserResult.text),
           answerChars: browserResult.text.length,
         };
+        const selection = browserResult.gemini4Selection;
+        if (gemini4Model && selection) {
+          const capturedAt = new Date().toISOString();
+          const levelLabel = { low: "Low", medium: "Medium", high: "High" }[selection.level];
+          result.modelSelection = {
+            requestedModel: gemini4Model,
+            resolvedLabel: `Gemini 4 ${selection.tier}`,
+            strategy: "strict",
+            status: selection.tierStatus,
+            verified: selection.verified,
+            source: "gemini-mode-picker",
+            capturedAt,
+          };
+          result.thinkingSelection = {
+            requestedLevel: runOptions.config?.thinkingTime ?? "extended",
+            status: selection.levelStatus,
+            resolvedLabel: levelLabel,
+            verified: selection.verified,
+            strictFailClosed: true,
+            targetModelKind: gemini4Model,
+            observedModelKind: selection.tier,
+            source: "gemini-mode-picker",
+            capturedAt,
+          };
+          if (browserResult.gemini4PostCheck && !browserResult.gemini4PostCheck.confirmed) {
+            result.warnings = [
+              {
+                code: "gemini-mode-changed-after-answer",
+                severity: "warning",
+                message: `Gemini mode picker no longer showed ${selection.tier} after the answer.`,
+                details: { buttonLabel: browserResult.gemini4PostCheck.buttonLabel },
+              },
+            ];
+          }
+        }
+        return result;
       },
     };
 
     const httpClient: IGeminiExecutionClient = {
       mode: "http",
       execute: async () => {
+        if (isGemini4WebModel(model)) {
+          throw new Error(`${model} has no verified Gemini web HTTP route.`);
+        }
         runOptions.signal?.throwIfAborted();
         const useNoKeychainPath = Boolean(runOptions.config?.manualLogin);
         const cookieResult = await loadGeminiCookies(runOptions.config, geminiAuthuser, log, {

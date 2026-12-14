@@ -1,11 +1,56 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserLogger } from "../browser/types.js";
+import type { ThinkingTimeLevel } from "../oracle/types.js";
 
 export type GeminiWebModelId =
   | "gemini-3.1-flash-lite"
   | "gemini-3.5-flash"
   | "gemini-3.1-pro"
   | "gemini-3-pro-deep-think";
+
+/** Gemini 4 tiers exist on the web app only behind the mode picker (DOM transport). */
+export type Gemini4WebModelId = "gemini-4-hydrogen" | "gemini-4-neon" | "gemini-4-carbon";
+export type Gemini4WebTier = "Hydrogen" | "Neon" | "Carbon";
+export type Gemini4ThinkingLevel = "low" | "medium" | "high";
+
+export const GEMINI_4_WEB_TIERS: Record<Gemini4WebModelId, Gemini4WebTier> = {
+  "gemini-4-hydrogen": "Hydrogen",
+  "gemini-4-neon": "Neon",
+  "gemini-4-carbon": "Carbon",
+};
+
+export function isGemini4WebModel(model: string): model is Gemini4WebModelId {
+  return Object.hasOwn(GEMINI_4_WEB_TIERS, model);
+}
+
+export function resolveGemini4WebModel(
+  desiredModel: string | null | undefined,
+): Gemini4WebModelId | null {
+  const normalized = (desiredModel ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-");
+  return isGemini4WebModel(normalized) ? normalized : null;
+}
+
+/** Maps --browser-thinking-time to the Gemini 4 "Thinking level" picker; default High. */
+export function resolveGemini4ThinkingLevel(
+  thinkingTime: ThinkingTimeLevel | null | undefined,
+): Gemini4ThinkingLevel {
+  switch (thinkingTime ?? "extended") {
+    case "light":
+      return "low";
+    case "standard":
+      return "medium";
+    case "extended":
+    case "heavy":
+      return "high";
+    default:
+      throw new Error(
+        `Gemini 4 thinking level supports light (Low), standard (Medium), extended or heavy (High); got "${thinkingTime}".`,
+      );
+  }
+}
 
 export const DEFAULT_GEMINI_WEB_MODEL: GeminiWebModelId = "gemini-3.1-pro";
 export const FALLBACK_GEMINI_WEB_MODEL: GeminiWebModelId = "gemini-3.1-flash-lite";
@@ -92,7 +137,7 @@ export function resolveGeminiWebModel(
     ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"].includes(normalized)
   ) {
     throw new Error(
-      `Gemini web routing is not verified for "${desired}". Use --engine api with this model.`,
+      `Gemini web HTTP routing is not verified for "${desired}". Use --engine api with this model, or the DOM mode picker for gemini-4-hydrogen/neon/carbon.`,
     );
   }
 

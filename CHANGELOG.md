@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.4 - 2026-12-14
+
+**Highlights:** Run Gemini 4 Hydrogen and Neon from the Gemini web mode picker with a verified Thinking level.
+
+- Gemini web: `gemini-4-hydrogen`, `gemini-4-neon` and `gemini-4-carbon` now route to the DOM transport; Oracle selects the tier and the Thinking level (`--browser-thinking-time` light/standard/extended-heavy → Low/Medium/High, default High), reads both back before sending, refuses upsell or disabled tiers, and stores the verified tier and level in session metadata. HTTP transport, attachments and media generation are rejected for Gemini 4 instead of falling back.
+
 ## 0.26.3 - 2026-12-14
 
 **Highlights:** Recognize ChatGPT's current "Potenza" (power) reasoning slider so strict browser runs can confirm effort again.

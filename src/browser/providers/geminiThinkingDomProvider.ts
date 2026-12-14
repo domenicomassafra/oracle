@@ -4,8 +4,23 @@ import { joinSelectors } from "../providerDomFlow.js";
 const UI_TIMEOUT_MS = 60_000;
 const RESPONSE_TIMEOUT_MS = 10 * 60_000;
 
+export type Gemini4DomTier = "Hydrogen" | "Neon" | "Carbon";
+export type Gemini4DomThinkingLevel = "low" | "medium" | "high";
+
+/** Selection read back from the page; only set when both tier and level were confirmed. */
+export interface Gemini4DomSelectionResult {
+  tier: Gemini4DomTier;
+  level: Gemini4DomThinkingLevel;
+  tierStatus: "already-selected" | "switched";
+  levelStatus: "already-selected" | "switched";
+  buttonLabel: string;
+  verified: true;
+}
+
 interface GeminiDomProviderState {
   thinkingMode?: "deep-think" | "extended-thinking";
+  gemini4?: { tier: Gemini4DomTier; level: Gemini4DomThinkingLevel };
+  gemini4Result?: Gemini4DomSelectionResult;
   inputTimeoutMs?: number;
   timeoutMs?: number;
 }
@@ -18,6 +33,9 @@ export const GEMINI_THINKING_SELECTORS = {
   ],
   sendButton: ["button.send-button", 'button[aria-label="Send message"]'],
   toolsButton: ["button.toolbox-drawer-button", 'button[aria-label="Tools"]'],
+  modeButton: ['[data-test-id="bard-mode-menu-button"]'],
+  modeOption: ['[role="menuitemradio"]'],
+  modeSubmenu: ['[role="menuitem"]'],
   toolsMenuItem: ['[role="menuitemcheckbox"]', ".toolbox-drawer-item-list-button"],
   thinkingActive: [".toolbox-drawer-item-deselect-button", 'button[aria-label*="Deselect"]'],
   uploadButton: ['button[aria-label="Open upload file menu"]', ".upload-card-button"],
@@ -96,6 +114,8 @@ async function waitForUi(ctx: ProviderDomFlowContext): Promise<void> {
 }
 
 function modeLabel(ctx: ProviderDomFlowContext): string {
+  const gemini4 = (ctx.state as GeminiDomProviderState | undefined)?.gemini4;
+  if (gemini4) return `Gemini 4 ${gemini4.tier}`;
   return ctx.state?.thinkingMode === "extended-thinking" ? "Extended Thinking" : "Deep Think";
 }
 
@@ -115,7 +135,195 @@ function modeMatcher(ctx: ProviderDomFlowContext): string {
   };`;
 }
 
+const GEMINI4_TIERS: readonly Gemini4DomTier[] = ["Hydrogen", "Neon", "Carbon"];
+const GEMINI4_LEVEL_TERMS: Record<Gemini4DomThinkingLevel, string[]> = {
+  low: ["low", "basso", "bassa"],
+  medium: ["medium", "medio", "media"],
+  high: ["high", "alto", "alta"],
+};
+const GEMINI4_LEVEL_LABELS: Record<Gemini4DomThinkingLevel, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+const THINKING_LEVEL_SUBMENU_TERMS = [
+  "thinking level",
+  "livello di ragionamento",
+  "livello di pensiero",
+];
+
+// Shared page helpers: visible, word-normalized text, and per-option matchers.
+function gemini4PageHelpers(tier: Gemini4DomTier, level: Gemini4DomThinkingLevel): string {
+  return `const isVisible = (item) => item instanceof HTMLElement && item.getClientRects().length > 0;
+    const words = (value) => (value || '').toLowerCase().replace(/[^a-z0-9à-ù]+/g, ' ').trim().split(' ').filter(Boolean);
+    const optionSignals = (item) => [item.textContent, item.getAttribute('aria-label')];
+    const matchesTier = (item) => optionSignals(item).some(value => words(value).includes(${JSON.stringify(tier.toLowerCase())}));
+    const matchesLevel = (item) => optionSignals(item).some(value => ${JSON.stringify(GEMINI4_LEVEL_TERMS[level])}.includes(words(value)[0]));
+    const isUnavailable = (item) => item.hasAttribute('disabled') || item.getAttribute('aria-disabled') === 'true' ||
+      (item.getAttribute('data-mode-id') || '').toLowerCase().includes('upsell');
+    const modeButtons = () => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeButton)})).filter(isVisible);
+    const options = (matcher) => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeOption)})).filter(item => isVisible(item) && matcher(item));
+    const levelSubmenus = () => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeSubmenu)})).filter(item =>
+      isVisible(item) && (item.getAttribute('value') === 'thinking_level' ||
+        ${JSON.stringify(THINKING_LEVEL_SUBMENU_TERMS)}.some(term => words(item.textContent).join(' ').startsWith(term))));`;
+}
+
+/** True when the picker button names exactly this tier (a trailing level word is tolerated). */
+export function gemini4ButtonShowsTier(
+  label: string | null | undefined,
+  tier: Gemini4DomTier,
+): boolean {
+  const words = (label ?? "").toLowerCase().split(/[^a-z0-9]+/);
+  return GEMINI4_TIERS.every((candidate) =>
+    candidate === tier
+      ? words.includes(candidate.toLowerCase())
+      : !words.includes(candidate.toLowerCase()),
+  );
+}
+
+async function readGemini4ButtonLabel(ctx: ProviderDomFlowContext): Promise<string | null> {
+  const label = await ctx.evaluate<string | null>(
+    `(() => {
+      const buttons = Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeButton)}))
+        .filter(item => item instanceof HTMLElement && item.getClientRects().length > 0);
+      if (buttons.length !== 1) return null;
+      return buttons[0].getAttribute('aria-label') || buttons[0].textContent || null;
+    })()`,
+  );
+  return typeof label === "string" ? label : null;
+}
+
+/** Best-effort post-response check: does the picker still name the requested tier? */
+export async function readGemini4ActiveTier(
+  ctx: ProviderDomFlowContext,
+  tier: Gemini4DomTier,
+): Promise<{ confirmed: boolean; buttonLabel: string | null }> {
+  const buttonLabel = await readGemini4ButtonLabel(ctx);
+  return { confirmed: gemini4ButtonShowsTier(buttonLabel, tier), buttonLabel };
+}
+
+async function selectGemini4Mode(
+  ctx: ProviderDomFlowContext,
+  target: { tier: Gemini4DomTier; level: Gemini4DomThinkingLevel },
+): Promise<void> {
+  const { tier, level } = target;
+  const levelLabel = GEMINI4_LEVEL_LABELS[level];
+  const helpers = gemini4PageHelpers(tier, level);
+  const run = (body: string) => ctx.evaluate<string>(`(() => { ${helpers} ${body} })()`);
+  const openPicker = async () => {
+    const result = await run(`const buttons = modeButtons();
+      if (buttons.length !== 1) return 'not-found-or-ambiguous';
+      if (buttons[0].getAttribute('aria-expanded') !== 'true') buttons[0].click();
+      return 'open';`);
+    if (result !== "open") {
+      throw new Error("Unable to open the Gemini mode picker (bard-mode-menu-button not found).");
+    }
+    await ctx.delay(1_000);
+  };
+  const closePicker = async () => {
+    await ctx.evaluate<string>(
+      `(() => {
+        for (let i = 0; i < 2; i++) {
+          const target = document.activeElement || document.body;
+          target?.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+        }
+        return 'closed';
+      })()`,
+    );
+    await ctx.delay(800);
+  };
+  const openLevelSubmenu = async () => {
+    const open = () =>
+      run(`const items = levelSubmenus();
+        if (items.length !== 1) return 'not-found-or-ambiguous';
+        if (items[0].getAttribute('aria-expanded') !== 'true') items[0].click();
+        return 'open';`);
+    let result = await open();
+    if (result !== "open") {
+      // Picking a tier may close the menu: reopen it once.
+      await closePicker();
+      await openPicker();
+      result = await open();
+    }
+    if (result !== "open") {
+      throw new Error('Gemini mode picker has no unique "Thinking level" entry; not sending.');
+    }
+    await ctx.delay(800);
+  };
+  const pick = (matcher: "matchesTier" | "matchesLevel") =>
+    run(`const items = options(${matcher});
+      if (items.length !== 1) return 'not-found-or-ambiguous';
+      if (isUnavailable(items[0])) return 'unavailable';
+      if (items[0].getAttribute('aria-checked') === 'true') return 'already-selected';
+      items[0].click();
+      return 'switched';`);
+  const readChecked = (matcher: "matchesTier" | "matchesLevel") =>
+    run(`const items = options(${matcher});
+      return items.length === 1 && items[0].getAttribute('aria-checked') === 'true' ? 'checked' : 'unconfirmed';`);
+
+  ctx.log?.(`[gemini-web] Selecting Gemini 4 ${tier} with ${levelLabel} thinking level...`);
+  await openPicker();
+  const tierStatus = await pick("matchesTier");
+  if (tierStatus === "unavailable") {
+    await closePicker();
+    throw new Error(
+      `Gemini 4 ${tier} is not available on this Google account (upsell or disabled option); not selecting it.`,
+    );
+  }
+  if (tierStatus !== "switched" && tierStatus !== "already-selected") {
+    await closePicker();
+    throw new Error(`Unable to find a unique Gemini 4 ${tier} option in the mode picker.`);
+  }
+  await ctx.delay(1_000);
+
+  await openLevelSubmenu();
+  const levelStatus = await pick("matchesLevel");
+  if (levelStatus !== "switched" && levelStatus !== "already-selected") {
+    await closePicker();
+    throw new Error(
+      `Unable to find a unique, enabled "${levelLabel}" thinking level for Gemini 4 ${tier}.`,
+    );
+  }
+  await ctx.delay(800);
+  await closePicker();
+
+  // Read everything back from the page before any prompt is typed.
+  const buttonLabel = await readGemini4ButtonLabel(ctx);
+  if (!gemini4ButtonShowsTier(buttonLabel, tier)) {
+    throw new Error(
+      `Gemini mode picker reads "${buttonLabel ?? "(none)"}", not Gemini 4 ${tier}; not sending.`,
+    );
+  }
+  await openPicker();
+  const tierChecked = await readChecked("matchesTier");
+  await openLevelSubmenu();
+  const levelChecked = await readChecked("matchesLevel");
+  await closePicker();
+  if (tierChecked !== "checked" || levelChecked !== "checked") {
+    throw new Error(
+      `Gemini 4 ${tier} / ${levelLabel} thinking level did not read back as selected; not sending.`,
+    );
+  }
+  const state = ctx.state as GeminiDomProviderState | undefined;
+  if (state) {
+    state.gemini4Result = {
+      tier,
+      level,
+      tierStatus,
+      levelStatus,
+      buttonLabel: buttonLabel ?? "",
+      verified: true,
+    };
+  }
+  ctx.log?.(`[gemini-web] Verified Gemini 4 ${tier} with ${levelLabel} thinking level.`);
+}
+
 async function selectMode(ctx: ProviderDomFlowContext): Promise<void> {
+  const gemini4 = (ctx.state as GeminiDomProviderState | undefined)?.gemini4;
+  if (gemini4) {
+    await selectGemini4Mode(ctx, gemini4);
+    return;
+  }
   const label = modeLabel(ctx);
   const toolsButtonSelectors = asSelectorLiteral(GEMINI_THINKING_SELECTORS.toolsButton);
   const toolsClickResult = await ctx.evaluate<string>(

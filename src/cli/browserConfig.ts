@@ -66,6 +66,10 @@ const BROWSER_MODEL_LABELS: [ModelName, string][] = [
   ["gemini-3.1-pro", "Gemini 3.1 Pro"],
   ["gemini-3-pro", "Gemini 3.1 Pro"],
   ["gemini-3-pro-deep-think", "gemini-3-deep-think"],
+  // Gemini 4 tiers keep their id: the Gemini executor resolves the mode-picker tier from it.
+  ["gemini-4-hydrogen", "gemini-4-hydrogen"],
+  ["gemini-4-neon", "gemini-4-neon"],
+  ["gemini-4-carbon", "gemini-4-carbon"],
 ];
 
 export interface BrowserFlagOptions {

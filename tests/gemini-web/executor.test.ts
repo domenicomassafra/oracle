@@ -250,6 +250,28 @@ describe("gemini-web executor", () => {
     testOracleHome = null;
   });
 
+  it.each([
+    ["HTTP transport", { browserMode: "http" as const }, [], "HTTP routing is not verified"],
+    ["attachments", {}, [{ path: "/tmp/fixture.txt" }], "text-only"],
+  ])(
+    "rejects gemini-4 with %s before any browser or cookie work",
+    async (_name, options, attachments, message) => {
+      const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+      await expect(
+        createGeminiWebExecutor(options)({
+          prompt: "fixture",
+          model: "gemini-4-neon",
+          attachments: attachments as never,
+          config: { desiredModel: "gemini-4-neon" },
+          log: () => {},
+        }),
+      ).rejects.toThrow(message);
+      expect(getCookies).not.toHaveBeenCalled();
+      expect(launchChrome).not.toHaveBeenCalled();
+      expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses the canonical model instead of a conflicting picker label", async () => {
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
     await createGeminiWebExecutor({})({
