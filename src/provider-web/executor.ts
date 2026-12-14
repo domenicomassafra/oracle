@@ -17,6 +17,9 @@ export const CLAUDE_COMPOSER_SELECTOR = '[contenteditable="true"][data-testid="c
 export const GROK_COMPOSER_SELECTOR =
   '[data-query-bar-editor][contenteditable="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"][role="combobox"]';
 
+/** Claude web rows that need purchased usage credits: refused, never clicked. */
+const PAID_CLAUDE_WEB_MODELS = new Set(["Fable 5.2"]);
+
 export function resolveProviderWebTarget(model: string): {
   provider: Provider;
   url: string;
@@ -118,6 +121,8 @@ export interface PickerDriver {
   pressEscape: () => Promise<void>;
   /** Real mouse hover (CDP Input.dispatchMouseEvent) over the element matching selector. */
   hover?: (selector: string) => Promise<void>;
+  /** Real mouse click (CDP Input.dispatchMouseEvent) on the element matching selector. */
+  click?: (selector: string) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   log?: (message: string) => void;
 }
@@ -143,13 +148,18 @@ interface PickRequest {
   click: boolean;
   /** Radix submenu triggers open on hover, not click(): mark the row and send pointer events. */
   hover?: boolean;
+  /** Mark the row for a real mouse click by the driver instead of element.click(). */
+  markOnly?: boolean;
 }
+
+const CLICK_MARK_SELECTOR = '[data-oracle-click="true"]';
 
 const HOVER_MARK_SELECTOR = '[data-oracle-hover="true"]';
 
 const PICKER_POLL_MS = 250;
 const PICKER_TIMEOUT_MS = 10_000;
 const SUBMENU_RETRY_MS = 2_000;
+const EFFORT_READBACK_MS = 5_000;
 const MENU_OPTION_SELECTOR = '[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]';
 const PAID_OPTION_PATTERN =
   "cr[eé]dit|acquista|buy|purchase|richiede|requires|upgrade|supergrok|abbonati|subscribe";
@@ -184,7 +194,17 @@ function pickMenuOptionInPage(request: PickRequest): PickResult {
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^claude /, "");
+  // Only rows really shown: closed or animating-out menus can leave stale nodes behind.
+  const shown = (item: Element) => {
+    if (typeof item.getClientRects === "function" && item.getClientRects().length === 0)
+      return false;
+    if (typeof item.closest === "function" && item.closest('[aria-hidden="true"], [hidden]')) {
+      return false;
+    }
+    return true;
+  };
   const items = Array.from(document.querySelectorAll(request.selector)).filter((item) => {
+    if (!shown(item)) return false;
     const text = normalize(visibleText(item));
     return request.match === "prefix"
       ? request.terms.some((term) => text === term || text.startsWith(`${term} `))
@@ -200,6 +220,13 @@ function pickMenuOptionInPage(request: PickRequest): PickResult {
   if (request.paid && new RegExp(request.paid, "i").test(visibleText(item))) return "paid";
   if (item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true") {
     return "unavailable";
+  }
+  if (request.markOnly) {
+    for (const marked of Array.from(document.querySelectorAll("[data-oracle-click]"))) {
+      marked.removeAttribute("data-oracle-click");
+    }
+    item.setAttribute("data-oracle-click", "true");
+    return "switched";
   }
   if (request.hover) {
     for (const marked of Array.from(document.querySelectorAll("[data-oracle-hover]"))) {
@@ -376,6 +403,8 @@ export async function selectClaudeModel(
       paid: "",
       click: false,
     };
+    const rowsShownNow = async () =>
+      (await driver.evaluate(pickMenuOptionInPage, anyEffortRow)) !== "missing";
     const rowsShown = async () =>
       (await pollPicker(
         driver,
@@ -384,6 +413,7 @@ export async function selectClaudeModel(
         SUBMENU_RETRY_MS,
       )) !== "missing";
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt === 0 && (await rowsShownNow())) return true;
       if (attempt > 0) {
         // Choosing a model can close the menu: reopen it once.
         await closePicker(driver);
@@ -396,16 +426,48 @@ export async function selectClaudeModel(
       );
       if (marked !== "switched") continue;
       await driver.hover?.(HOVER_MARK_SELECTOR).catch(() => undefined);
-      if (await rowsShown()) return true;
+      if (await rowsShown()) {
+        // Let the submenu finish opening before its rows take clicks.
+        await driver.sleep(500);
+        return true;
+      }
     }
     return false;
   };
 
+  const effortShown = (value: string | null) => effortTerms.includes(words(value).at(-1) ?? "");
+  // The picker label updates ~1-2 s after the choice: read it back before closing anything.
+  const effortLabelShown = async () =>
+    effortShown(
+      await pollPicker(
+        driver,
+        () => readPickerLabel(driver),
+        (value) => effortShown(value),
+        EFFORT_READBACK_MS,
+      ),
+    );
   let effortStatus: ClaudeSelection["effortStatus"] = null;
   if (effort) {
-    const picked = (await openEffortSubmenu())
-      ? await pick(driver, effortRequest(true))
-      : "missing";
+    let picked = (await openEffortSubmenu()) ? await pick(driver, effortRequest(true)) : "missing";
+    if (picked === "switched" && !(await effortLabelShown()) && driver.click) {
+      // element.click() did not take: retry once with a real mouse click on the visible row.
+      driver.log?.("[claude-web] Effort click did not register; retrying with a real mouse click.");
+      if (!(await openEffortSubmenu())) {
+        await closePicker(driver);
+        if ((await openPicker(driver)) !== "open" || !(await openEffortSubmenu())) {
+          picked = "missing";
+        }
+      }
+      if (picked !== "missing") {
+        const marked = await pick(driver, { ...effortRequest(true), markOnly: true });
+        if (marked === "switched") {
+          await driver.click(CLICK_MARK_SELECTOR).catch(() => undefined);
+          await effortLabelShown();
+        } else {
+          picked = marked;
+        }
+      }
+    }
     if (picked === "switched" || picked === "already-selected") {
       effortStatus = picked;
     } else {
@@ -422,7 +484,6 @@ export async function selectClaudeModel(
   await closePicker(driver);
 
   // Read back from the page: label "<Model> <Effort>", then the checked menu entries.
-  const effortShown = (value: string | null) => effortTerms.includes(words(value).at(-1) ?? "");
   const buttonLabel =
     (await pollPicker(
       driver,
@@ -653,6 +714,12 @@ export function createProviderWebExecutor(): (
     if (runOptions.signal?.aborted) throw new BrowserRunCancelledError();
     const startedAt = Date.now();
     const target = resolveProviderWebTarget(runOptions.config?.desiredModel ?? "");
+    if (target.provider === "claude" && PAID_CLAUDE_WEB_MODELS.has(target.label)) {
+      // Refuse before opening anything: the paid row can navigate to a purchase page.
+      throw new Error(
+        `Claude web model ${target.label} requires paid usage credits on claude.ai; refusing it in browser mode (use --engine api).`,
+      );
+    }
     const browserUrl = await resolveBrowserUrl(runOptions.config);
     let browser: Browser | undefined;
     let page: Page | undefined;
@@ -670,10 +737,26 @@ export function createProviderWebExecutor(): (
       const activePage = page;
       const driver: PickerDriver = {
         // Page functions take one JSON-serializable argument and return plain values.
-        evaluate: (fn, arg) =>
-          activePage.evaluate(fn as (value: unknown) => unknown, arg) as Promise<never>,
+        evaluate: async (fn, arg) => {
+          // claude.ai/new can replace its document right after load; retry on a fresh context.
+          for (let attempt = 0; ; attempt += 1) {
+            try {
+              return (await activePage.evaluate(fn as (value: unknown) => unknown, arg)) as never;
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              if (
+                attempt >= 3 ||
+                !/execution context was destroyed|context.*not found/i.test(message)
+              ) {
+                throw error;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 500));
+            }
+          }
+        },
         pressEscape: () => activePage.keyboard.press("Escape"),
         hover: (selector) => activePage.hover(selector),
+        click: (selector) => activePage.click(selector),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         log: runOptions.log,
       };

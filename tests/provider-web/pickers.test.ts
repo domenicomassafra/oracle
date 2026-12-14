@@ -13,6 +13,10 @@ class PickerNode {
   clicked = 0;
   hovered = 0;
   extra: Record<string, string> = {};
+  visible = true;
+  getClientRects() {
+    return this.visible ? [{}] : [];
+  }
   onHover: () => void = () => {};
   constructor(
     readonly role: string | null,
@@ -106,6 +110,9 @@ function claudePage(
     ignoreEffortClick?: boolean;
     closeOnModelClick?: boolean;
     syntheticHover?: boolean;
+    jsEffortClickIgnored?: boolean;
+    labelLagReads?: number;
+    staleEffortRows?: boolean;
   } = {},
 ) {
   const page = {
@@ -114,11 +121,14 @@ function claudePage(
     menuOpen: false,
     submenuOpen: false,
   };
+  // The real button label follows the effort change after a delay (counted in reads here).
+  let shownEffort = page.effort;
+  let lag = 0;
   const button = new PickerNode(
     null,
     () => "",
     () => ({
-      "aria-label": `Modello: ${page.model} ${EFFORT_LABELS[page.effort]}`,
+      "aria-label": `Modello: ${page.model} ${EFFORT_LABELS[readEffort()]}`,
       "aria-expanded": String(page.menuOpen),
     }),
     () => {
@@ -126,6 +136,13 @@ function claudePage(
       page.submenuOpen = false;
     },
   );
+  function readEffort() {
+    if (shownEffort !== page.effort) {
+      if (lag >= (options.labelLagReads ?? 0)) shownEffort = page.effort;
+      else lag += 1;
+    }
+    return shownEffort;
+  }
   const modelRow = (name: string, description: string) =>
     new PickerNode(
       "menuitemradio",
@@ -163,11 +180,22 @@ function claudePage(
       () => text,
       () => ({ "aria-checked": String(page.effort === effort) }),
       () => {
-        if (!options.ignoreEffortClick) page.effort = effort;
+        if (!options.ignoreEffortClick && !options.jsEffortClickIgnored) page.effort = effort;
         page.menuOpen = false;
         page.submenuOpen = false;
       },
     );
+  const staleRows = options.staleEffortRows
+    ? ["Basso", "Extra"].map((text) => {
+        const node = new PickerNode(
+          "menuitemradio",
+          () => text,
+          () => ({}),
+        );
+        node.visible = false;
+        return node;
+      })
+    : [];
   const efforts = [
     effortRow("low", "Basso"),
     effortRow("medium", "Medio\nConsigliato"),
@@ -181,13 +209,26 @@ function claudePage(
           ...models,
           ...(options.noEffortMenu ? [] : [effortMenu]),
           ...(page.submenuOpen ? efforts : []),
+          ...staleRows,
         ]
       : [],
   );
+  const realClick = async (selector: string) => {
+    const target = efforts.find((row) => row.extra["data-oracle-click"]);
+    if (selector.includes("data-oracle-click") && target) {
+      page.effort = (Object.keys(EFFORT_LABELS) as Array<keyof typeof EFFORT_LABELS>)[
+        efforts.indexOf(target)
+      ]!;
+      page.menuOpen = false;
+      page.submenuOpen = false;
+    }
+  };
   return {
     page,
     fable,
     effortMenu,
+    efforts,
+    realClick,
     ...driverFor(page, options.syntheticHover ? undefined : () => effortMenu),
   };
 }
@@ -229,6 +270,28 @@ describe("Claude web picker", () => {
     } finally {
       delete globals.PointerEvent;
     }
+  });
+
+  it("waits for the picker label that updates after the effort click", async () => {
+    const { driver } = claudePage({ labelLagReads: 6, staleEffortRows: true });
+    const selection = await selectClaudeModel(driver, {
+      label: "Opus 5.5",
+      effort: "extra",
+      strict: true,
+    });
+    expect(selection).toMatchObject({ buttonLabel: "Opus 5.5 Extra", effortVerified: true });
+  });
+
+  it("retries the effort with a real mouse click when element.click() does not take", async () => {
+    const page = claudePage({ jsEffortClickIgnored: true });
+    page.driver.click = page.realClick;
+    const selection = await selectClaudeModel(page.driver, {
+      label: "Opus 5.5",
+      effort: "extra",
+      strict: true,
+    });
+    expect(page.page.effort).toBe("extra");
+    expect(selection).toMatchObject({ effortStatus: "switched", effortVerified: true });
   });
 
   it("keeps and records the current effort when none is requested", async () => {

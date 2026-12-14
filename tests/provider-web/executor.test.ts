@@ -43,6 +43,16 @@ describe("resolveProviderWebTarget", () => {
     expect(resolveProviderWebTarget(model)).toMatchObject({ provider, label });
   });
 
+  test("refuses paid Fable before opening any browser", async () => {
+    const { createProviderWebExecutor } = await import("../../src/provider-web/executor.js");
+    await expect(
+      createProviderWebExecutor()({
+        prompt: "hi",
+        config: { desiredModel: "claude-fable-5-2", remoteChrome: { host: "127.0.0.1", port: 1 } },
+      } as never),
+    ).rejects.toThrow("requires paid usage credits on claude.ai");
+  });
+
   test("rejects unsupported providers", () => {
     expect(() => resolveProviderWebTarget("llama")).toThrow(/Unsupported provider web model/);
   });
