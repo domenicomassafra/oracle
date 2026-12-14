@@ -24,6 +24,8 @@ generic Pro pill for proof of which model served the answer.
 
 Recommended defaults:
 
+- ChatGPT browser default (no `--model`): GPT-6.2 at High effort; add `--browser-model-strategy strict` to refuse unless the page shows `GPT-6.2` and `High`
+
 - Engine: browser (`--engine browser`)
 - GPT-6 browser: `--model gpt-6 --browser-thinking-time extra-high`
 - GPT-6 browser Pro: `--model gpt-6-pro` (fails closed if Pro cannot be verified)

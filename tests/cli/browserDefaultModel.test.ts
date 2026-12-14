@@ -11,20 +11,24 @@ describe("engine-specific implicit model defaults", () => {
     { userConfig: { engine: "browser" as const }, env: { OPENAI_API_KEY: "synthetic" } },
     { env: { ORACLE_ENGINE: "browser" } },
     { env: {} },
-  ])("selects GPT-6 Pro for omitted browser models: %j", async (input) => {
+  ])("selects GPT-6.2 for omitted browser models: %j", async (input) => {
     const result = resolveRunOptionsFromConfig({
       prompt: "Synthetic default regression",
       ...input,
     });
     expect(result.resolvedEngine).toBe("browser");
-    expect(result.runOptions.model).toBe("gpt-6-pro");
+    expect(result.runOptions.model).toBe("gpt-6.2-astra");
     expect(await buildBrowserConfig({ model: result.runOptions.model })).toMatchObject({
-      desiredModel: "GPT-6",
-      thinkingTime: "pro",
+      desiredModel: "GPT-6.2",
+      thinkingTime: "extended",
     });
     expect(
       buildConsultBrowserConfig({ userConfig: {}, env: {}, runModel: result.runOptions.model }),
-    ).toMatchObject({ desiredModel: "GPT-6", thinkingTime: "pro", modelIsImplicitDefault: true });
+    ).toMatchObject({
+      desiredModel: "GPT-6.2",
+      thinkingTime: "extended",
+      modelIsImplicitDefault: true,
+    });
   });
 
   it.each([

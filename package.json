@@ -1,6 +1,6 @@
 {
   "name": "@domenicomassafra/oracle",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "CLI and MCP server for reviews with OpenAI, Claude, Gemini, and Grok through provider APIs or supported browser sessions.",
   "keywords": [],
   "homepage": "https://askoracle.sh",

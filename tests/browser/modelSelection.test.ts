@@ -2286,6 +2286,19 @@ describe("ensureModelSelection composer-pill wait", () => {
   });
 });
 
+describe("GPT-6.2 picker label without a variant suffix", () => {
+  it("accepts the exact version and rejects other versions", () => {
+    for (const label of ["GPT-6.2", "6.2 Pro", "GPT-6.2 Astra"]) {
+      expect(() => assertResolvedModelSelectionForTest("GPT-6.2", label)).not.toThrow();
+    }
+    for (const label of ["GPT-6", "GPT-6.3", "GPT-6.1 Sol"]) {
+      expect(() => assertResolvedModelSelectionForTest("GPT-6.2", label)).toThrow(
+        /exact model and version/,
+      );
+    }
+  });
+});
+
 describe("current public Work model fixtures", () => {
   it.each(["Max", "Pro"])("verifies named models with a %s effort suffix", async (effort) => {
     const label = `6.2 Astra ${effort}`;

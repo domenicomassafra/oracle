@@ -33,8 +33,8 @@ test("CLI preserves model and engine precedence with a browser-only default", as
       { env, timeout: 30_000, cwd: home },
     );
   try {
-    expect((await cli("--engine", "browser")).stdout).toContain('"model": "gpt-6-pro"');
-    expect((await cli()).stdout).toContain('"model": "gpt-6-pro"');
+    expect((await cli("--engine", "browser")).stdout).toContain('"model": "gpt-6.2-astra"');
+    expect((await cli()).stdout).toContain('"model": "gpt-6.2-astra"');
     expect((await cli("--engine", "api")).stdout).toContain(`would call ${DEFAULT_MODEL} with`);
     await writeFile(path.join(home, "config.json"), JSON.stringify({ model: "gpt-5.6-sol" }));
     expect((await cli("--engine", "browser")).stdout).toContain('"model": "gpt-5.6-sol"');
@@ -46,7 +46,7 @@ test("CLI preserves model and engine precedence with a browser-only default", as
       JSON.stringify({ browser: { modelStrategy: "current", thinkingTime: "standard" } }),
     );
     const current = (await cli("--engine", "browser")).stdout;
-    expect(current).toContain('"model": "gpt-6-pro"');
+    expect(current).toContain('"model": "gpt-6.2-astra"');
   } finally {
     await rm(home, { recursive: true, force: true });
   }

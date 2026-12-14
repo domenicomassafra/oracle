@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1 - 2026-12-14
+
+**Highlights:** ChatGPT browser runs default to GPT-6.2 at High effort, verified from the picker.
+
+- Browser: the omitted-model default is now `gpt-6.2-astra` (picker label "GPT-6.2") with `extended` (High) thinking instead of GPT-6 Pro. Strict mode reads the checked model radio and refuses unless it shows the same version; `--model gpt-6-pro` is unchanged.
+
 ## 0.26.5 - 2026-12-14
 
 **Highlights:** Let Gemini DOM runs use a connected Gemini app such as "Computer MCP", with explicit tool consent.
