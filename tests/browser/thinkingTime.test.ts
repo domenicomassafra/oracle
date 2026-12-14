@@ -3424,6 +3424,67 @@ describe("unified Intelligence picker with Advanced -> Effort submenu", () => {
     expect(dom.keys).toEqual(["ArrowRight"]);
   });
 
+  // ChatGPT it-IT 2026-12-14: "Potenza" row (Immediato / Medio / Alto) sits INSIDE a
+  // [data-model-picker-power-slider] wrapper, so closest("[role=menuitem]") from the
+  // wrapper is null. The fake Node.closest only matches itself, like the real DOM here.
+  function buildItalianPowerWrapper(currentIndex: number, labels = ["Immediato", "Medio", "Alto"]) {
+    const dom = buildDirectSlider(currentIndex, labels, 2);
+    dom.announcement.textContent = `${labels[currentIndex]}, ${currentIndex + 1} di 3.`;
+    const row = new Node(
+      "",
+      {
+        role: "menuitem",
+        "aria-label": "Potenza",
+        "aria-describedby": "slider-announcement",
+        "data-reasoning-slider": "true",
+      },
+      [dom.thumb],
+    );
+    row.dispatchEvent = dom.control.dispatchEvent;
+    const wrapper = new Node("", { "data-model-picker-power-slider": "" }, [row]);
+    const simple = new Node("", { "data-model-picker-view": "simple" }, [wrapper]);
+    dom.pickerContent.children.splice(0, dom.pickerContent.children.length, simple);
+    return { ...dom, row, wrapper };
+  }
+
+  it("recognizes the Italian Potenza slider behind its power-slider wrapper", async () => {
+    const dom = buildItalianPowerWrapper(2);
+    await expect(run(dom.documentStub, "extended")).resolves.toEqual({
+      status: "already-selected",
+      label: "Alto",
+    });
+    const low = buildItalianPowerWrapper(0);
+    await expect(run(low.documentStub, "extended")).resolves.toEqual({
+      status: "switched",
+      label: "Alto",
+    });
+    expect(low.keys).toEqual(["ArrowRight", "ArrowRight"]);
+  });
+
+  it("reads Immediato as the light tier and refuses tiers the Potenza slider lacks", async () => {
+    const dom = buildItalianPowerWrapper(1);
+    await expect(run(dom.documentStub, "light")).resolves.toEqual({
+      status: "switched",
+      label: "Immediato",
+    });
+    const noExtra = buildItalianPowerWrapper(2);
+    await expect(run(noExtra.documentStub, "extra-high")).resolves.toMatchObject({
+      status: "option-disabled",
+    });
+    expect(noExtra.keys).toHaveLength(0);
+  });
+
+  it("refuses an unrecognized Potenza label or a wrapper without the keyboard row", async () => {
+    const unknown = buildItalianPowerWrapper(2, ["Immediato", "Medio", "Fortissimo"]);
+    const refused = (status: string | undefined) =>
+      expect(["already-selected", "switched"]).not.toContain(status);
+    refused((await run(unknown.documentStub, "extended"))?.status);
+    const empty = buildItalianPowerWrapper(2);
+    empty.wrapper.children.splice(0, empty.wrapper.children.length);
+    refused((await run(empty.documentStub, "extended"))?.status);
+    expect(unknown.keys).toHaveLength(0);
+  });
+
   it("rejects unavailable Pro without input on the four-tier slider", async () => {
     const dom = buildDirectSlider(3, undefined, 3);
     await expect(run(dom.documentStub, "pro", "GPT-6")).resolves.toMatchObject({

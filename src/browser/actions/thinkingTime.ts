@@ -351,7 +351,7 @@ function buildThinkingTimeExpression(
 
     // Multilingual matchers: English level token + observed localized variants.
     const LEVEL_TOKENS = {
-      light: ['light', 'instant', 'istantaneo', 'sofort', 'leicht', '最速', '轻', '极速', '즉시'],
+      light: ['light', 'instant', 'istantaneo', 'immediato', 'sofort', 'leicht', '最速', '轻', '极速', '즉시'],
       standard: ['standard', 'medium', 'medio', 'mittel', '中程度', '标准', '中', '중간'],
       extended: ['extended', 'high', 'alto', 'hoch', 'erweitert', '高い', '扩展', '深度', '加强', '高', '높음'],
       'extra-high': ['extra high', 'molto alto', 'sehr hoch', '非常に高い', '極高', '极高', '매우 높음'],
@@ -1204,7 +1204,11 @@ function buildThinkingTimeExpression(
         if (!isActiveSimple(currentSimple)) return null;
         const slider = currentSimple.querySelector('[data-model-reasoning-effort-slider]') ??
           currentSimple.querySelector('[data-model-picker-power-slider]') ?? (currentSimple.getAttribute('data-reasoning-slider') != null ? currentSimple : null);
-        const control = slider?.closest?.('[role="menuitem"]');
+        // The 2026-12 picker wraps the keyboard owner: [data-model-picker-power-slider]
+        // is the parent of the role="menuitem" [data-reasoning-slider] row, so look
+        // up first (older layouts) and then down into the wrapper.
+        const control = slider?.closest?.('[role="menuitem"]') ??
+          slider?.querySelector?.('[role="menuitem"][data-reasoning-slider]');
         const thumb = slider?.querySelector?.('[role="slider"]');
         if (!control || !thumb || !isVisible(control)) return null;
         // The selected label leads localized aria-describedby prose, while punctuation
