@@ -11,7 +11,7 @@ JSON5 parsing, so trailing commas and comments are allowed.
 {
   // Default engine when neither CLI flag nor env decide
   engine: "api", // or "browser"
-  model: "gpt-6.2-astra", // current API default; browser mode has its own GPT-6 Pro default
+  model: "gpt-6.2-astra", // current API default; browser mode has its own GPT-6.2 default
   search: "on", // "on" | "off"
 
   notify: {
@@ -147,7 +147,7 @@ paths in `~/.oracle/config.json`, environment variables, or explicit CLI flags.
 
 CLI flags and explicit override environment variables → effective config (project `.oracle/config.json` files over `~/.oracle/config.json`) → auto-detected environment → built-in defaults.
 
-- Without an explicit or saved model, browser runs request `gpt-6-pro` (GPT-6 with Pro effort); API runs retain the catalog default. Saved `model`, browser effort, and model strategy preferences are preserved.
+- Without an explicit or saved model, browser runs request `gpt-6.2-astra` (picker label "GPT-6.2", High effort); API runs retain the catalog default. Saved `model`, browser effort, and model strategy preferences are preserved.
 - The effective config starts with `~/.oracle/config.json`, then layers project `.oracle/config.json` files from parent to child. `engine`, `model`, `search`, `filesReport`, `heartbeatSeconds`, `maxFileSizeBytes`, and `apiBaseUrl` in the effective config override auto-detected values unless explicitly set on the CLI or through a supported override environment variable.
 - Project `.oracle/config.json` files can override safe workflow defaults such as `engine`, `model`, `search`, `filesReport`, `heartbeatSeconds`, `maxFileSizeBytes`, `promptSuffix`, and allowed `browser.*` workflow settings.
 - Provider routing and machine-local fields (`apiBaseUrl`, `modelOverrides`, `azure`, remote browser host/token defaults, Chrome binary/profile paths, cookie DB paths, cookie-sync opt-ins, and session retention cleanup) are ignored in project configs and are read only from the user config, environment variables, or explicit CLI flags.

@@ -204,6 +204,16 @@ function assertResolvedModelSelection(desiredModel: string, resolvedLabel: strin
     }
     return;
   }
+  if (/^gpt[ -]6[. -]\d+$/i.test(desiredModel)) {
+    // The picker names GPT-6.2 without a variant suffix; the version must still match exactly.
+    const version = (label: string) => strictModelIdentity(label)?.split("|")[0];
+    if (version(desiredModel) !== version(resolvedLabel)) {
+      throw new Error(
+        `Model picker selected "${resolvedLabel}" while "${desiredModel}" requires the exact model and version.`,
+      );
+    }
+    return;
+  }
   if (desired === "gpt-6" || desired === "latest") {
     // The advanced radio is localized or named GPT-6. Only the documented exact
     // labels are evidence of GPT-6 Astra; a generic picker result cannot verify the model.
@@ -727,12 +737,30 @@ function buildModelSelectionExpression(
           !findAdvancedToggle(menu),
       );
     };
+    // The picker names GPT-6.x without a variant. Its checked radio is the only evidence, so a
+    // closed picker cannot confirm the model and the selection flow must open it.
+    const plainGpt6Version = normalizedTarget.match(/^gpt 6 (\\d+)$/)?.[1] ?? null;
+    const checkedPlainGpt6Text = () => {
+      const radio =
+        findCheckedAdvancedModelRadio() ??
+        (findUnifiedPickerMenu() ?? document).querySelector?.(
+          '[role="menuitemradio"][aria-checked="true"]',
+        );
+      const text = (radio?.textContent ?? '').trim();
+      return new RegExp('^(?:gpt )?6 ' + plainGpt6Version + '(?: |$)').test(normalizeText(text))
+        ? text
+        : '';
+    };
     const getResolvedLabel = (observedOptionLabel = '') => {
       if (targetIsNamedGpt6) {
         const checked = findCheckedAdvancedModelRadio();
         if (checked) return (checked.textContent ?? '').trim();
         if (namedGpt6Matches(getButtonLabel())) return getButtonLabel();
         return observedOptionLabel || getComposerModelLabel() || getButtonLabel();
+      }
+      if (plainGpt6Version) {
+        const checkedText = checkedPlainGpt6Text();
+        if (checkedText) return checkedText;
       }
       if (targetIsGpt6) {
         const checkedAdvancedRadio = findCheckedAdvancedModelRadio();
@@ -886,6 +914,7 @@ function buildModelSelectionExpression(
       return COMPOSER_SIGNAL_INCLUDES.some((token) => token && signal.includes(token));
     };
     const activeSelectionMatchesTarget = () => {
+      if (plainGpt6Version) return checkedPlainGpt6Text() !== '';
       if (targetIsNamedGpt6) {
         const checked = findCheckedAdvancedModelRadio();
         if (checked) return namedGpt6Matches(checked.textContent ?? '');

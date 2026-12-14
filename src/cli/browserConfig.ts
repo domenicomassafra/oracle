@@ -21,7 +21,7 @@ import type { CookieParam } from "../browser/types.js";
 import { getOracleHomeDir } from "../oracleHome.js";
 import { DEFAULT_MODEL, MODEL_CONFIGS } from "../oracle/config.js";
 
-export const DEFAULT_BROWSER_MODEL: ModelName = "gpt-6-pro";
+export const DEFAULT_BROWSER_MODEL: ModelName = "gpt-6.2-astra";
 
 const DEFAULT_BROWSER_TIMEOUT_MS = 1_200_000;
 const DEFAULT_BROWSER_INPUT_TIMEOUT_MS = 60_000;
@@ -40,7 +40,8 @@ const CURRENT_CHATGPT_PRO_ALIASES = new Set([
 // The browser label is passed to the model picker which fuzzy-matches against ChatGPT's UI.
 const BROWSER_MODEL_LABELS: [ModelName, string][] = [
   ["gpt-6.3-astra", "GPT-6.3 Astra"],
-  ["gpt-6.2-astra", "GPT-6.2 Astra"],
+  // The picker shows this model as plain "GPT-6.2" (no Astra suffix).
+  ["gpt-6.2-astra", "GPT-6.2"],
   ["gpt-6.2-sol", "GPT-6.2 Sol"],
   ["gpt-6.1-sol", "GPT-6.1 Sol"],
   ["gpt-6.1-terra", "GPT-6.1 Terra"],
@@ -202,12 +203,16 @@ export function resolveDefaultBrowserThinkingTime({
   const strategy = normalizeBrowserModelStrategy(modelStrategy) ?? DEFAULT_MODEL_STRATEGY;
   if (strategy !== "select" && strategy !== "strict") return undefined;
   const normalizedModel = normalizeChatGptModelForBrowser(model as ModelName);
-  return isCurrentChatGptProAlias(requestedModel ?? model) ||
+  if (
+    isCurrentChatGptProAlias(requestedModel ?? model) ||
     isGpt6ProAlias(requestedModel ?? model) ||
     normalizedModel === "gpt-6-pro" ||
     normalizedModel === "gpt-5.5-pro"
-    ? "pro"
-    : undefined;
+  ) {
+    return "pro";
+  }
+  // GPT-6.2 is the browser default: run it with its High thinking level.
+  return normalizedModel === "gpt-6.2-astra" ? "extended" : undefined;
 }
 
 export function assertBrowserThinkingTarget(

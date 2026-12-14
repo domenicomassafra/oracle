@@ -460,7 +460,7 @@ program
   .option("-s, --slug <words>", "Custom session slug (3-5 words).")
   .option(
     "-m, --model <model>",
-    "Model to target (browser default: gpt-6-pro; API default follows the current model catalog). Explicit model IDs and provider aliases remain available. Browser models require matching visible picker evidence; see oracle docs models.",
+    "Model to target (browser default: gpt-6.2-astra; API default follows the current model catalog). Explicit model IDs and provider aliases remain available. Browser models require matching visible picker evidence; see oracle docs models.",
     normalizeModelOption,
   )
   .option(
