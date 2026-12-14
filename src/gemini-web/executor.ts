@@ -235,13 +235,18 @@ async function runGeminiThinkingViaBrowser(
   });
   try {
     const client = session.client;
-    const { Runtime, Page } = client;
+    const { Runtime, Page, Input } = client;
     if (
       !Runtime ||
       typeof Runtime.enable !== "function" ||
       typeof Runtime.evaluate !== "function"
     ) {
       throw new Error("Chrome Runtime domain unavailable for Gemini thinking DOM automation.");
+    }
+    if (!Input || typeof Input.insertText !== "function") {
+      throw new Error(
+        "Chrome Input domain unavailable for Gemini DOM automation (Input.insertText is required to type the prompt).",
+      );
     }
     if (!Page || typeof Page.enable !== "function" || typeof Page.navigate !== "function") {
       throw new Error("Chrome Page domain unavailable for Gemini thinking DOM automation.");
@@ -270,7 +275,10 @@ async function runGeminiThinkingViaBrowser(
         ? { gemini4: { tier: target.tier, level: target.level } }
         : { thinkingMode: target.kind }),
     };
-    const flowContext = { prompt, evaluate, delay, log, state };
+    const insertText = async (text: string): Promise<void> => {
+      await Input.insertText({ text });
+    };
+    const flowContext = { prompt, evaluate, delay, log, state, insertText };
     const domResult = await runProviderDomFlow(geminiThinkingDomProvider, flowContext);
 
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);

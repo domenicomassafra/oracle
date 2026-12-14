@@ -5,6 +5,7 @@
 **Highlights:** Run Gemini 4 Hydrogen and Neon from the Gemini web mode picker with a verified Thinking level.
 
 - Gemini web: `gemini-4-hydrogen`, `gemini-4-neon` and `gemini-4-carbon` now route to the DOM transport; Oracle selects the tier and the Thinking level (`--browser-thinking-time` light/standard/extended-heavy → Low/Medium/High, default High), reads both back before sending, refuses upsell or disabled tiers, and stores the verified tier and level in session metadata. HTTP transport, attachments and media generation are rejected for Gemini 4 instead of falling back.
+- Gemini web: DOM runs type the prompt through CDP `Input.insertText` (Gemini's editor ignores `execCommand`) and still verify the editor content; a missing CDP Input domain fails clearly.
 
 ## 0.26.3 - 2026-12-14
 

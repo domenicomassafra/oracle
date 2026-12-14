@@ -375,6 +375,34 @@ async function selectMode(ctx: ProviderDomFlowContext): Promise<void> {
 async function typePrompt(ctx: ProviderDomFlowContext): Promise<void> {
   ctx.log?.("[gemini-web] Typing prompt...");
   const inputSelector = asSelectorLiteral(GEMINI_THINKING_SELECTORS.input);
+  if (ctx.insertText) {
+    // Gemini's Quill editor ignores synthetic execCommand input; use trusted insertion.
+    const focusResult = await ctx.evaluate<string>(
+      `(() => {
+        const editor = document.querySelector(${inputSelector});
+        if (!(editor instanceof HTMLElement)) return 'no-editor';
+        editor.focus();
+        editor.textContent = '';
+        return 'focused';
+      })()`,
+    );
+    if (focusResult !== "focused") {
+      throw new Error(`Failed to type Gemini prompt (status=${focusResult ?? "unknown"}).`);
+    }
+    await ctx.insertText(ctx.prompt);
+    const inserted = await ctx.evaluate<string>(
+      `(() => {
+        const editor = document.querySelector(${inputSelector});
+        if (!(editor instanceof HTMLElement)) return 'no-editor';
+        return (editor.textContent || '').trim().length > 0 ? 'typed' : 'empty';
+      })()`,
+    );
+    if (inserted !== "typed") {
+      throw new Error(`Failed to type Gemini prompt (status=${inserted ?? "unknown"}).`);
+    }
+    await ctx.delay(500);
+    return;
+  }
   const typeResult = await ctx.evaluate<string>(
     `(() => {
       const editor = document.querySelector(${inputSelector});

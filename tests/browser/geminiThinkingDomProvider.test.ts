@@ -354,3 +354,41 @@ describe("Gemini 4 mode picker selection", () => {
     expect(gemini4ButtonShowsTier(null, "Neon")).toBe(false);
   });
 });
+
+describe("prompt typing", () => {
+  function typingContext(
+    editor: { textContent: string },
+    insertText?: (text: string) => Promise<void>,
+  ) {
+    class Editor {}
+    Object.setPrototypeOf(editor, Editor.prototype);
+    Object.assign(editor, { focus: () => {} });
+    return {
+      prompt: "hello gemini",
+      delay: async () => {},
+      insertText,
+      evaluate: async <T>(expression: string) =>
+        new Function("document", "HTMLElement", `return ${expression}`)(
+          { querySelector: () => editor },
+          Editor,
+        ) as T,
+    };
+  }
+
+  it("uses trusted insertText and checks the editor content", async () => {
+    const editor = { textContent: "stale" };
+    const insertText = vi.fn(async (text: string) => {
+      editor.textContent = text;
+    });
+    await geminiThinkingDomProvider.typePrompt(typingContext(editor, insertText));
+    expect(insertText).toHaveBeenCalledWith("hello gemini");
+    expect(editor.textContent).toBe("hello gemini");
+  });
+
+  it("fails when trusted insertion leaves the editor empty", async () => {
+    const editor = { textContent: "" };
+    await expect(
+      geminiThinkingDomProvider.typePrompt(typingContext(editor, async () => {})),
+    ).rejects.toThrow("Failed to type Gemini prompt (status=empty)");
+  });
+});
