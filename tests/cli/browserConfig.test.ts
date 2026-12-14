@@ -437,6 +437,14 @@ describe("buildBrowserConfig", () => {
     expect(config.desiredModel).toBe(expected);
   });
 
+  test("keeps Gemini 4 tier ids as the browser label", async () => {
+    const config = await buildBrowserConfig({
+      model: "gemini-4-neon",
+      browserThinkingTime: "light",
+    });
+    expect(config).toMatchObject({ desiredModel: "gemini-4-neon", thinkingTime: "light" });
+  });
+
   test("maps deep-think Gemini model to deep-think label", async () => {
     const config = await buildBrowserConfig({
       model: "gemini-3-pro-deep-think",

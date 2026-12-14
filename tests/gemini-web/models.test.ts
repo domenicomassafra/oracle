@@ -3,6 +3,8 @@ import {
   buildGeminiWebModelHeader,
   DEFAULT_GEMINI_WEB_MODEL,
   FALLBACK_GEMINI_WEB_MODEL,
+  resolveGemini4ThinkingLevel,
+  resolveGemini4WebModel,
   resolveGeminiWebModel,
 } from "../../src/gemini-web/models.js";
 
@@ -59,5 +61,32 @@ describe("Gemini web model mapping", () => {
     expect(log).toHaveBeenCalledWith(
       '[gemini-web] Unsupported Gemini web model "gemini-future". Falling back to gemini-3.1-pro.',
     );
+  });
+  it.each([
+    ["gemini-4-hydrogen", "gemini-4-hydrogen"],
+    ["Gemini 4 Neon", "gemini-4-neon"],
+    ["gemini-4-carbon", "gemini-4-carbon"],
+    ["gemini-4-argon", null],
+    ["gemini-3.1-pro", null],
+  ] as const)("resolves Gemini 4 web tier %s to %s", (input, expected) => {
+    expect(resolveGemini4WebModel(input)).toBe(expected);
+  });
+
+  it("keeps rejecting Gemini 4 names on the HTTP resolver", () => {
+    expect(() => resolveGeminiWebModel("gemini-4-neon")).toThrow(/HTTP routing is not verified/);
+  });
+
+  it.each([
+    [undefined, "high"],
+    ["light", "low"],
+    ["standard", "medium"],
+    ["extended", "high"],
+    ["heavy", "high"],
+  ] as const)("maps thinking time %s to Gemini 4 level %s", (input, expected) => {
+    expect(resolveGemini4ThinkingLevel(input)).toBe(expected);
+  });
+
+  it("rejects thinking times Gemini 4 cannot express", () => {
+    expect(() => resolveGemini4ThinkingLevel("pro")).toThrow(/thinking level supports/);
   });
 });

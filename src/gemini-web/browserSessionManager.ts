@@ -23,7 +23,8 @@ export interface GeminiBrowserSession {
   port: number;
   client: ChromeClient;
   targetId?: string;
-  close: () => Promise<void>;
+  /** discardTab: close Oracle's own tab even when the browser is kept by default (failed runs). */
+  close: (options?: { discardTab?: boolean }) => Promise<void>;
 }
 
 export interface OpenGeminiBrowserSessionInput {
@@ -45,6 +46,8 @@ export async function openGeminiBrowserSession(
   const profileDir =
     resolvedConfig.manualLoginProfileDir ?? path.join(os.homedir(), ".oracle", "browser-profile");
   const keepBrowser = Boolean(resolvedConfig.keepBrowser);
+  // An explicit --browser-keep-browser keeps even a failed tab for inspection.
+  const keepTabOnFailure = browserConfig?.keepBrowser === true;
 
   if (resolvedConfig.attachRunning || resolvedConfig.remoteChrome) {
     const logger = log ?? (() => {});
@@ -62,7 +65,10 @@ export async function openGeminiBrowserSession(
       port: endpoint.port,
       client: connection.client,
       targetId: connection.targetId,
-      close: () => connection.close({ preserveTarget: keepBrowser }),
+      close: (options) =>
+        connection.close({
+          preserveTarget: keepBrowser && !(options?.discardTab && !keepTabOnFailure),
+        }),
     };
   }
 
@@ -104,8 +110,11 @@ export async function openGeminiBrowserSession(
   const client = connection.client;
   const targetId = connection.targetId;
 
-  const close = async (): Promise<void> => {
+  const close = async (options?: { discardTab?: boolean }): Promise<void> => {
     if (keepBrowser) {
+      if (options?.discardTab && !keepTabOnFailure && targetId && port) {
+        await closeTab(port, targetId, log ?? (() => {})).catch(() => undefined);
+      }
       try {
         await client.close();
       } catch {

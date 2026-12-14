@@ -200,6 +200,12 @@ describe("gemini-web executor", () => {
       if (source.includes("Deselect")) {
         return { result: { value: true } };
       }
+      if (source.includes("return 'focused'")) {
+        return { result: { value: "focused" } };
+      }
+      if (source.includes("? 'typed' : 'empty'")) {
+        return { result: { value: "typed" } };
+      }
       if (source.includes("document.execCommand")) {
         return { result: { value: "typed" } };
       }
@@ -236,6 +242,7 @@ describe("gemini-web executor", () => {
           enable: vi.fn(async () => undefined),
           navigate: vi.fn(async () => ({ frameId: "f-1" })),
         },
+        Input: { insertText: vi.fn(async () => undefined) },
         close: vi.fn(async () => undefined),
       },
     });
@@ -249,6 +256,28 @@ describe("gemini-web executor", () => {
     if (testOracleHome) await rm(testOracleHome, { recursive: true, force: true });
     testOracleHome = null;
   });
+
+  it.each([
+    ["HTTP transport", { browserMode: "http" as const }, [], "HTTP routing is not verified"],
+    ["attachments", {}, [{ path: "/tmp/fixture.txt" }], "text-only"],
+  ])(
+    "rejects gemini-4 with %s before any browser or cookie work",
+    async (_name, options, attachments, message) => {
+      const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+      await expect(
+        createGeminiWebExecutor(options)({
+          prompt: "fixture",
+          model: "gemini-4-neon",
+          attachments: attachments as never,
+          config: { desiredModel: "gemini-4-neon" },
+          log: () => {},
+        }),
+      ).rejects.toThrow(message);
+      expect(getCookies).not.toHaveBeenCalled();
+      expect(launchChrome).not.toHaveBeenCalled();
+      expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
+    },
+  );
 
   it("uses the canonical model instead of a conflicting picker label", async () => {
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
@@ -295,6 +324,7 @@ describe("gemini-web executor", () => {
       thoughts: null,
       metadata: [],
       images: [],
+      accountPathPrefix: "/u/1",
     });
     const result = await createGeminiWebExecutor({ generateVideo: outPath })({
       prompt: "a chisel taps an oak board",
@@ -315,6 +345,8 @@ describe("gemini-web executor", () => {
       expect.any(Object),
       outPath,
       expect.anything(),
+      undefined,
+      "/u/1",
     );
     expect(result.answerMarkdown).toContain(`Saved to: ${outPath}`);
   });
@@ -644,6 +676,7 @@ describe("gemini-web executor", () => {
           enable: vi.fn(async () => undefined),
           navigate: vi.fn(async () => ({ frameId: "f-1" })),
         },
+        Input: { insertText: vi.fn(async () => undefined) },
         close: vi.fn(async () => undefined),
       },
     });
@@ -659,6 +692,39 @@ describe("gemini-web executor", () => {
     expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
   });
 
+  it("types the DOM prompt through CDP Input.insertText", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await createGeminiWebExecutor({ browserMode: "dom" })({
+      prompt: "hello gemini",
+      model: "gemini-3.1-pro",
+      attachments: [],
+      config: { keepBrowser: false },
+    });
+    const { client } = await connectWithNewTab.mock.results[0].value;
+    expect(client.Input.insertText).toHaveBeenCalledWith({ text: "hello gemini" });
+  });
+
+  it("fails clearly when the CDP Input domain is missing", async () => {
+    connectWithNewTab.mockResolvedValueOnce({
+      targetId: "no-input",
+      client: {
+        Runtime: { enable: vi.fn(), evaluate: vi.fn() },
+        Page: { enable: vi.fn(), navigate: vi.fn() },
+        close: vi.fn(),
+      },
+    });
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await expect(
+      createGeminiWebExecutor({ browserMode: "dom" })({
+        prompt: "hello",
+        model: "gemini-3.1-pro",
+        attachments: [],
+        config: { keepBrowser: false },
+      }),
+    ).rejects.toThrow("Chrome Input domain unavailable");
+    expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
+  });
+
   it("does not retry failed DOM selection over HTTP", async () => {
     connectWithNewTab.mockResolvedValueOnce({
       targetId: "failure",
@@ -670,6 +736,7 @@ describe("gemini-web executor", () => {
           })),
         },
         Page: { enable: vi.fn(), navigate: vi.fn() },
+        Input: { insertText: vi.fn(async () => undefined) },
         close: vi.fn(),
       },
     });
