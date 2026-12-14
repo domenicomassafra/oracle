@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  readLatestGrokAnswer,
   resolveClaudeEffort,
   resolveProviderWebTarget,
   selectClaudeModel,
@@ -10,6 +11,9 @@ import {
 // Minimal fake of the Claude/Grok pickers: production page functions run against it.
 class PickerNode {
   clicked = 0;
+  hovered = 0;
+  extra: Record<string, string> = {};
+  onHover: () => void = () => {};
   constructor(
     readonly role: string | null,
     private readonly text: () => string,
@@ -25,7 +29,18 @@ class PickerNode {
   }
   getAttribute(name: string) {
     if (name === "role") return this.role;
-    return this.attrs()[name] ?? null;
+    return this.extra[name] ?? this.attrs()[name] ?? null;
+  }
+  setAttribute(name: string, value: string) {
+    this.extra[name] = value;
+  }
+  removeAttribute(name: string) {
+    delete this.extra[name];
+  }
+  focus() {}
+  dispatchEvent(event: { type?: string }) {
+    if (event.type === "pointermove") this.onHover();
+    return true;
   }
   hasAttribute(name: string) {
     return this.getAttribute(name) !== null;
@@ -54,7 +69,10 @@ afterEach(() => {
   delete globals.HTMLElement;
 });
 
-function driverFor(page: { menuOpen: boolean; submenuOpen: boolean }) {
+function driverFor(
+  page: { menuOpen: boolean; submenuOpen: boolean },
+  hoverTarget?: () => PickerNode | undefined,
+) {
   const evaluated: string[] = [];
   const driver: PickerDriver = {
     evaluate: async (fn, arg) => {
@@ -66,6 +84,15 @@ function driverFor(page: { menuOpen: boolean; submenuOpen: boolean }) {
       page.submenuOpen = false;
     },
     sleep: async () => {},
+    hover: hoverTarget
+      ? async (selector: string) => {
+          const target = hoverTarget();
+          if (selector.includes("data-oracle-hover") && target?.extra["data-oracle-hover"]) {
+            target.hovered += 1;
+            page.submenuOpen = true;
+          }
+        }
+      : undefined,
   };
   return { driver, evaluated };
 }
@@ -78,6 +105,7 @@ function claudePage(
     noEffortMenu?: boolean;
     ignoreEffortClick?: boolean;
     closeOnModelClick?: boolean;
+    syntheticHover?: boolean;
   } = {},
 ) {
   const page = {
@@ -123,10 +151,12 @@ function claudePage(
     "menuitem",
     () => `Impegno\n${EFFORT_LABELS[page.effort]}`,
     () => ({ "aria-haspopup": "menu" }),
-    () => {
-      page.submenuOpen = true;
-    },
+    // Radix: click() on the trigger does nothing; hovering opens the submenu.
+    () => {},
   );
+  effortMenu.onHover = () => {
+    if (options.syntheticHover) page.submenuOpen = true;
+  };
   const effortRow = (effort: keyof typeof EFFORT_LABELS, text: string) =>
     new PickerNode(
       "menuitemradio",
@@ -154,7 +184,12 @@ function claudePage(
         ]
       : [],
   );
-  return { page, fable, ...driverFor(page) };
+  return {
+    page,
+    fable,
+    effortMenu,
+    ...driverFor(page, options.syntheticHover ? undefined : () => effortMenu),
+  };
 }
 
 describe("Claude web picker", () => {
@@ -173,6 +208,27 @@ describe("Claude web picker", () => {
       effortStatus: "switched",
       effortVerified: true,
     });
+  });
+
+  it("opens the effort submenu by real hover, not click", async () => {
+    const { effortMenu, driver } = claudePage();
+    await selectClaudeModel(driver, { label: "Opus 5.5", effort: "max", strict: true });
+    expect(effortMenu.clicked).toBe(0);
+    expect(effortMenu.hovered).toBeGreaterThan(0);
+  });
+
+  it("falls back to synthetic pointer events when no real hover is available", async () => {
+    const globals = globalThis as Record<string, unknown>;
+    globals.PointerEvent = class {
+      constructor(readonly type: string) {}
+    };
+    try {
+      const { page, driver } = claudePage({ syntheticHover: true });
+      await selectClaudeModel(driver, { label: "Opus 5.5", effort: "low", strict: true });
+      expect(page.effort).toBe("low");
+    } finally {
+      delete globals.PointerEvent;
+    }
   });
 
   it("keeps and records the current effort when none is requested", async () => {
@@ -288,6 +344,17 @@ describe("Grok web picker", () => {
   it("fails before submission when the mode does not stick", async () => {
     const { driver } = grokPage({ ignoreClick: true });
     await expect(selectGrokMode(driver)).rejects.toThrow("did not stick");
+  });
+});
+
+describe("Grok answer extraction", () => {
+  it("drops the Grok header line", () => {
+    expect(
+      readLatestGrokAnswer([
+        { innerText: "Grok\nOK-1040-GROK", textContent: "GrokOK-1040-GROK" },
+      ] as never),
+    ).toBe("OK-1040-GROK");
+    expect(readLatestGrokAnswer([{ innerText: "Grok is fine" }] as never)).toBe("Grok is fine");
   });
 });
 

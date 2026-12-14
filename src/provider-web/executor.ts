@@ -116,6 +116,8 @@ export type PickerEvaluate = <A, R>(fn: (arg: A) => R, arg: A) => Promise<R>;
 export interface PickerDriver {
   evaluate: PickerEvaluate;
   pressEscape: () => Promise<void>;
+  /** Real mouse hover (CDP Input.dispatchMouseEvent) over the element matching selector. */
+  hover?: (selector: string) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   log?: (message: string) => void;
 }
@@ -139,7 +141,11 @@ interface PickRequest {
   /** Case-insensitive pattern marking a paid/upsell option; empty disables the check. */
   paid: string;
   click: boolean;
+  /** Radix submenu triggers open on hover, not click(): mark the row and send pointer events. */
+  hover?: boolean;
 }
+
+const HOVER_MARK_SELECTOR = '[data-oracle-hover="true"]';
 
 const PICKER_POLL_MS = 250;
 const PICKER_TIMEOUT_MS = 10_000;
@@ -194,6 +200,31 @@ function pickMenuOptionInPage(request: PickRequest): PickResult {
   if (request.paid && new RegExp(request.paid, "i").test(visibleText(item))) return "paid";
   if (item.hasAttribute("disabled") || item.getAttribute("aria-disabled") === "true") {
     return "unavailable";
+  }
+  if (request.hover) {
+    for (const marked of Array.from(document.querySelectorAll("[data-oracle-hover]"))) {
+      marked.removeAttribute("data-oracle-hover");
+    }
+    item.setAttribute("data-oracle-hover", "true");
+    const fire = (type: string) => {
+      const Ctor =
+        type.startsWith("pointer") && typeof PointerEvent === "function"
+          ? PointerEvent
+          : typeof MouseEvent === "function"
+            ? MouseEvent
+            : null;
+      if (Ctor) item.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true }));
+    };
+    for (const type of ["pointerover", "pointerenter", "pointermove", "mouseover", "mouseenter"]) {
+      fire(type);
+    }
+    item.focus();
+    if (typeof KeyboardEvent === "function") {
+      item.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", code: "ArrowRight", bubbles: true }),
+      );
+    }
+    return "switched";
   }
   if (checked) return "already-selected";
   item.click();
@@ -334,15 +365,40 @@ export async function selectClaudeModel(
       requiredRole: null,
       paid: "",
       click: true,
+      hover: true,
     };
-    let result = await pick(driver, request, SUBMENU_RETRY_MS);
-    if (result === "missing") {
-      // Choosing a model can close the menu: reopen it once.
-      await closePicker(driver);
-      if ((await openPicker(driver)) !== "open") return false;
-      result = await pick(driver, request);
+    // Any effort row present means the submenu is open.
+    const anyEffortRow: PickRequest = {
+      selector: '[role="menuitemradio"]',
+      match: "first-word",
+      terms: Object.values(CLAUDE_EFFORT_TERMS).flat(),
+      requiredRole: null,
+      paid: "",
+      click: false,
+    };
+    const rowsShown = async () =>
+      (await pollPicker(
+        driver,
+        () => driver.evaluate(pickMenuOptionInPage, anyEffortRow),
+        (value) => value !== "missing",
+        SUBMENU_RETRY_MS,
+      )) !== "missing";
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        // Choosing a model can close the menu: reopen it once.
+        await closePicker(driver);
+        if ((await openPicker(driver)) !== "open") return false;
+      }
+      const marked = await pick(
+        driver,
+        request,
+        attempt === 0 ? SUBMENU_RETRY_MS : PICKER_TIMEOUT_MS,
+      );
+      if (marked !== "switched") continue;
+      await driver.hover?.(HOVER_MARK_SELECTOR).catch(() => undefined);
+      if (await rowsShown()) return true;
     }
-    return result === "switched" || result === "already-selected";
+    return false;
   };
 
   let effortStatus: ClaudeSelection["effortStatus"] = null;
@@ -521,6 +577,15 @@ async function submitClaude(page: Page, prompt: string): Promise<string> {
   return page.$eval(".font-claude-response:last-of-type", (node) => node.textContent?.trim() ?? "");
 }
 
+/** Latest Grok answer without the "Grok" header line that innerText/textContent include. */
+export function readLatestGrokAnswer(nodes: Element[]): string {
+  const node = nodes.at(-1) as (Element & { innerText?: string }) | undefined;
+  const raw = (typeof node?.innerText === "string" ? node.innerText : node?.textContent) ?? "";
+  const lines = raw.trim().split("\n");
+  if (lines.length > 1 && /^grok$/i.test(lines[0]?.trim() ?? "")) lines.shift();
+  return lines.join("\n").trim();
+}
+
 async function submitGrok(page: Page, prompt: string): Promise<string> {
   await closeGrokOverlays(page);
   // A fresh tab takes seconds to hydrate the SPA composer; never race it with a fixed sleep.
@@ -571,10 +636,7 @@ async function submitGrok(page: Page, prompt: string): Promise<string> {
   let previous = "";
   let stable = 0;
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    const current = await page.$$eval(
-      '[data-testid="assistant-message"]',
-      (nodes) => nodes.at(-1)?.textContent?.trim() ?? "",
-    );
+    const current = await page.$$eval('[data-testid="assistant-message"]', readLatestGrokAnswer);
     stable = current && current === previous ? stable + 1 : 0;
     if (stable >= 2) return current;
     previous = current;
@@ -611,6 +673,7 @@ export function createProviderWebExecutor(): (
         evaluate: (fn, arg) =>
           activePage.evaluate(fn as (value: unknown) => unknown, arg) as Promise<never>,
         pressEscape: () => activePage.keyboard.press("Escape"),
+        hover: (selector) => activePage.hover(selector),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         log: runOptions.log,
       };

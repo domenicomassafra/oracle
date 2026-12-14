@@ -242,7 +242,8 @@ function resolveCurrentModelAlias(normalized: string): ModelName | undefined {
   // Public display labels only; explicit unknown provider IDs must pass through.
   const slug = normalized.replace(/\s+/g, "-");
   if (Object.hasOwn(MODEL_CONFIGS, slug)) return slug;
-  const claudeLabel = slug.match(/^claude-(fable|opus|sonnet|haiku)-(\d+)\.(\d+)$/);
+  // "Claude Fable 5.2", "fable-5.2", "opus 5.5": family labels with or without the claude prefix.
+  const claudeLabel = slug.match(/^(?:claude-)?(fable|opus|sonnet|haiku)-(\d+)[.-](\d+)$/);
   if (claudeLabel) {
     const id = `claude-${claudeLabel[1]}-${claudeLabel[2]}-${claudeLabel[3]}`;
     if (Object.hasOwn(MODEL_CONFIGS, id)) return id;

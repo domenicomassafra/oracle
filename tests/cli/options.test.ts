@@ -417,3 +417,14 @@ describe("inferModelFromLabel", () => {
     expect(inferModelFromLabel("something else")).toBe("gpt-5.2");
   });
 });
+
+describe("Claude family labels without the claude prefix", () => {
+  test.each([
+    ["Fable 5.2", "claude-fable-5-2"],
+    ["fable-5.2", "claude-fable-5-2"],
+    ["opus 5.5", "claude-opus-5-5"],
+    ["Claude Sonnet 5.5", "claude-sonnet-5-5"],
+  ])("infers %s as %s", (label, model) => {
+    expect(inferModelFromLabel(label)).toBe(model);
+  });
+});
