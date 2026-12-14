@@ -91,9 +91,22 @@ owner's Computer MCP connector), model and effort must be proven, not assumed:
 - ChatGPT: pass `--browser-model-strategy strict` with an explicit
   `--model` and `--browser-thinking-time`; Oracle refuses to submit if the
   picker cannot confirm both. Check `oracle status <id>` for the evidence.
-- Gemini web: pass `--no-gemini-fallback`; unknown or unavailable names fail
-  instead of silently becoming the default Pro model. Gemini web selection is
-  still recorded as `verified: false`.
+- Gemini web: use `--model gemini-4-neon` (best tier on Google AI Pro;
+  `gemini-4-carbon` is an Ultra upsell and is refused) with
+  `--no-gemini-fallback`. Gemini 4 runs use the page's mode picker, default
+  to the High thinking level and record tier and level as verified only when
+  read back from the page. They are text-only: images and Veo still go
+  through `gemini-3.1-pro` over HTTP, whose served model is unverified.
+- Gemini apps: `--gemini-app "Computer MCP"` attaches the connected app as
+  the user's @-mention does. `--gemini-app-consent once` clicks only "Allow
+  once"; `never` (default) stops when Gemini asks. Gemini can call tools
+  without asking, so neither mode is a permission boundary: limit access on
+  the MCP server side.
+- Claude web: `--model claude-opus-5.5` with `--browser-model-strategy
+  strict` and `--browser-thinking-time` (light/standard/extended/heavy/max =
+  Basso/Medio/Alto/Extra/Max); Fable needs paid credits and is refused.
+- Grok web: only the free "Veloce" mode is selectable (others need
+  SuperGrok); the model version is not shown and stays `verified: false`.
 - The chat's tool calls are claims until checked: ask for a value only the
   tool can know (file hash, nonce) and compare it with your own command and
   the tool server's local call log.
