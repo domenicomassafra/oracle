@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Browser: find the effort slider's Power row when ChatGPT nests it inside the `[data-model-picker-power-slider]` container, so effort selection on that layout verifies again instead of failing `selection unverified` (which made Pro runs refuse before submit).
+
 ## 0.27.0 - 2026-12-12
 
 **Highlights:** Oracle now uses GPT-6.3 Astra by default for API runs and accounts for cache reads and writes in cost estimates. Browser runs still default to GPT-6 Pro.
