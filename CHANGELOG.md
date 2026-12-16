@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.2 - 2026-12-16
+
+**Highlights:** Gemini DOM runs in a background tab no longer hang until timeout.
+
+- Gemini: focus emulation is enabled before navigation, so a hidden tab keeps animating and reports completion.
+- Browser: log a "connected" line once Chrome remote debugging approval succeeds.
+
 ## 0.27.1 - 2026-12-14
 
 **Highlights:** ChatGPT browser runs default to GPT-6.2 at High effort, verified from the picker.

@@ -770,7 +770,7 @@ async function connectToBrowserWebSocket(
           if (expired) await client.close().catch(() => undefined);
           return client;
         });
-        return await Promise.race([
+        const connected = await Promise.race([
           connecting,
           new Promise<never>((_, reject) => {
             timeout = setTimeout(() => {
@@ -779,6 +779,8 @@ async function connectToBrowserWebSocket(
             }, remainingMs);
           }),
         ]);
+        logger(`[browser] Chrome remote debugging connected for ${host}:${port}`);
+        return connected;
       } catch (error) {
         if (
           error instanceof Error &&

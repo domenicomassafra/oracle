@@ -9,6 +9,7 @@ import { getCookies } from "@steipete/sweet-cookie";
 import { loadUserConfig } from "../config.js";
 import { runProviderDomFlow } from "../browser/providerDomFlow.js";
 import { delay } from "../browser/utils.js";
+import { enableFocusEmulation } from "../browser/focusEmulation.js";
 import {
   downloadGeminiVideo,
   buildGeminiAppUrl,
@@ -257,6 +258,8 @@ async function runGeminiThinkingViaBrowser(
     }
     await Runtime.enable();
     await Page.enable();
+    // A background tab is "hidden": Gemini freezes its animation and never reports completion.
+    await enableFocusEmulation(client, log ?? (() => undefined), "Gemini tab");
 
     const evaluate = async <T>(expression: string): Promise<T | undefined> => {
       const { result } = await Runtime.evaluate({ expression, returnByValue: true });

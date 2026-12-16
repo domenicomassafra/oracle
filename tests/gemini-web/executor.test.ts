@@ -243,6 +243,7 @@ describe("gemini-web executor", () => {
           navigate: vi.fn(async () => ({ frameId: "f-1" })),
         },
         Input: { insertText: vi.fn(async () => undefined) },
+        Emulation: { setFocusEmulationEnabled: vi.fn(async () => undefined) },
         close: vi.fn(async () => undefined),
       },
     });
@@ -703,6 +704,21 @@ describe("gemini-web executor", () => {
       }),
     ).rejects.toThrow("Gemini did not resolve the configured account selector.");
     expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
+  });
+
+  it("turns on focus emulation before navigating so a background Gemini tab keeps animating", async () => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await createGeminiWebExecutor({ browserMode: "dom" })({
+      prompt: "hello gemini",
+      model: "gemini-3.1-pro",
+      attachments: [],
+      config: { keepBrowser: false },
+    });
+    const { client } = await connectWithNewTab.mock.results[0].value;
+    expect(client.Emulation.setFocusEmulationEnabled).toHaveBeenCalledWith({ enabled: true });
+    expect(client.Emulation.setFocusEmulationEnabled.mock.invocationCallOrder[0]).toBeLessThan(
+      client.Page.navigate.mock.invocationCallOrder[0],
+    );
   });
 
   it("types the DOM prompt through CDP Input.insertText", async () => {
