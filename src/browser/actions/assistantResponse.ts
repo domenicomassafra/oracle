@@ -19,6 +19,7 @@ import {
   buildThinkingActivePredicateJs,
   buildThinkingActivityDetailsPredicateJs,
   readThinkingActivity,
+  readThinkingStatusFingerprint,
 } from "./thinkingStatus.js";
 import { delay } from "../utils.js";
 import {
@@ -154,6 +155,39 @@ export function classifyTurnTerminal(
   }
   return { state: next, terminal };
 }
+// A turn that shows no text (or only the "Elaborato per 6s" / "Thought for 6s" summary), no Stop
+// button, no strong thinking activity and no change of the status text for this long is dead.
+// A live Computer MCP turn may lack the Stop button but its status text keeps changing.
+export const DEAD_TURN_MS = 60_000;
+
+export function isBareThoughtSummaryText(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const text = value.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  return (
+    text.length <= 48 &&
+    /^(?:(?:reasoning|ragionamento)\s+)?(?:elaborato|thought|processed|ragionato|pensato)\s+(?:per|for)\s+\d+(?:[.,]\d+)?\s*(?:s|sec|secs|seconds?|secondi|m|min|mins|minutes?|minuti|h|hr|hrs|hours?|ore)(?:\s+edit)?$/.test(
+      text,
+    )
+  );
+}
+
+export interface DeadTurnWatchState {
+  since: number;
+  key: string;
+}
+
+export function advanceDeadTurnWatch(
+  state: DeadTurnWatchState,
+  sample: { now: number; bare: boolean; key: string; alive: boolean },
+  deadMs = DEAD_TURN_MS,
+): { state: DeadTurnWatchState; dead: boolean } {
+  if (!sample.bare || sample.alive || sample.key !== state.key) {
+    return { state: { since: sample.now, key: sample.key }, dead: false };
+  }
+  return { state, dead: sample.now - state.since >= deadMs };
+}
+
 const THINKING_STATUS_LABELS = [
   "thinking",
   "pro thinking",
@@ -237,6 +271,14 @@ export function isAnswerNowPlaceholderText(value: unknown): boolean {
   return sawGate && sawOwner;
 }
 
+// Italian UI: «Il tempo per la consegna del messaggio è scaduto. Riprova.» + Riprova button.
+// The caller clicks Riprova once; a second occurrence is a terminal error.
+export function isMessageDeliveryTimeoutText(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const text = value.toLowerCase().replace(/\s+/g, " ").trim();
+  return /^il tempo per la consegna del messaggio è scaduto[.!]?(?:\s+riprova[.!]?)?$/.test(text);
+}
+
 export function isAssistantTurnUiErrorText(value: unknown, retryVisible: boolean): boolean {
   if (typeof value !== "string") return false;
   const text = value.toLowerCase().replace(/\s+/g, " ").trim();
@@ -251,6 +293,7 @@ export function isAssistantTurnUiErrorText(value: unknown, retryVisible: boolean
   }
   if (!retryVisible) return false;
   return (
+    /^il tempo per la consegna del messaggio è scaduto[.!]?(?:\s+riprova[.!]?)?$/.test(text) ||
     /^no response from chatgpt[.!]?(?:\s+check your connection[.!]?)?(?:\s+retry)?$/.test(text) ||
     text.includes("something went wrong") ||
     text.includes("failed to generate") ||
@@ -757,6 +800,7 @@ async function pollAssistantCompletion(
     turnKey: null,
     sawIncomplete: false,
   };
+  let deadWatch: DeadTurnWatchState = { since: Date.now(), key: "" };
   while (Date.now() < watchdogDeadline) {
     // Check abort signal to stop polling when another path won the race
     if (abortSignal?.aborted) {
@@ -764,6 +808,28 @@ async function pollAssistantCompletion(
     }
     const snapshot = await readAssistantSnapshot(Runtime, minTurnIndex, expectedConversationId);
     const normalized = normalizeAssistantSnapshot(snapshot);
+    if (snapshot && isBareThoughtSummaryText(snapshot.text)) {
+      const [stopNow, activityNow, statusKey] = await Promise.all([
+        isStopButtonVisible(Runtime),
+        readThinkingActivity(Runtime),
+        readThinkingStatusFingerprint(Runtime),
+      ]);
+      const watch = advanceDeadTurnWatch(deadWatch, {
+        now: Date.now(),
+        bare: true,
+        key: `${snapshot.text ?? ""}|${statusKey ?? ""}`,
+        alive: stopNow || activityNow.strong,
+      });
+      deadWatch = watch.state;
+      if (watch.dead) {
+        throw new BrowserAutomationError(
+          "ChatGPT turn shows no text, no Stop button and no activity for 60s; the conversation looks dead.",
+          { stage: "assistant-turn-dead", code: "chatgpt-turn-dead" },
+        );
+      }
+    } else {
+      deadWatch = { since: Date.now(), key: "" };
+    }
     if (normalized) {
       // Generated-image answers stream no text and mount no action bar; accept immediately.
       if (isGeneratedImageAssistantAnswer(normalized)) {
@@ -1031,6 +1097,10 @@ function normalizeAssistantSnapshot(snapshot: AssistantSnapshot | null): {
     return null;
   }
   const normalized = text.toLowerCase();
+  // Only the "Elaborato per 6s" / "Thought for 6s" summary: not an answer, keep waiting (the dead-turn watchdog bounds it).
+  if (isBareThoughtSummaryText(text)) {
+    return null;
+  }
   // "Pro thinking" often renders a placeholder turn containing an "Answer now" gate.
   // Treat it as incomplete so browser mode keeps waiting for the real assistant text.
   if (isAnswerNowPlaceholderText(normalized)) {
@@ -1398,6 +1468,7 @@ function buildAssistantExtractor(functionName: string): string {
     ${buildClickDispatcher()}
     ${buildThinkingActivityDetailsPredicateJs("readRetryThinkingActivity")}
     const isAssistantTurnUiError = ${isAssistantTurnUiErrorText.toString()};
+    const isMessageDeliveryTimeout = ${isMessageDeliveryTimeoutText.toString()};
     const ASSISTANT_SELECTOR = ${assistantLiteral};
     const isAssistantTurn = (node) => {
       if (!(node instanceof HTMLElement)) return false;
@@ -1471,18 +1542,26 @@ function buildAssistantExtractor(functionName: string): string {
         String(img?.src || '').includes('/backend-api/estuary/content?id=file_')
       );
       const normalizedText = String(text || '').toLowerCase().replace(/\\s+/g, ' ').trim();
-      const retryVisible = Array.from(turn.querySelectorAll('button, [role="button"]')).some((button) => {
+      const retryButton = Array.from(turn.querySelectorAll('button, [role="button"]')).find((button) => {
         const label = String(button.innerText || button.textContent || button.getAttribute?.('aria-label') || '')
           .toLowerCase()
           .replace(/\\s+/g, ' ')
           .trim();
-        if (label !== 'retry' || !(button instanceof HTMLElement)) return false;
+        if ((label !== 'retry' && label !== 'riprova') || !(button instanceof HTMLElement)) return false;
         const rect = button.getBoundingClientRect();
         const style = window.getComputedStyle(button);
         return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' &&
           !(style.opacity !== '' && Number(style.opacity) === 0);
       });
+      const retryVisible = Boolean(retryButton);
       if (isAssistantTurnUiError(text, retryVisible) && !readRetryThinkingActivity().strong) {
+        // One click on Riprova for a delivery timeout; if it comes back, fail with the error.
+        const retryKey = String(turnId || index);
+        if (isMessageDeliveryTimeout(text) && window.__oracleRetryClicked !== retryKey) {
+          window.__oracleRetryClicked = retryKey;
+          dispatchClickSequence(retryButton);
+          return null;
+        }
         return { text, html, messageId, turnId, turnIndex: index, uiError: 'temporary_unavailable' };
       }
       const imageOnlyChrome =

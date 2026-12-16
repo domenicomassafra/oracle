@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.3 - 2026-12-16
+
+**Highlights:** dead ChatGPT conversations fail with an explicit error instead of waiting for the timeout.
+
+- Browser: the Italian «Il tempo per la consegna del messaggio è scaduto. Riprova.» turn gets one click on Riprova, then an explicit error.
+- Browser: a turn with no text (or only «Elaborato per 6s»), no Stop button, no strong thinking activity and no status-text change for 60 s fails with `chatgpt-turn-dead`; a live Computer MCP turn keeps waiting because its status text changes.
+
 ## 0.27.2 - 2026-12-16
 
 **Highlights:** Gemini DOM runs in a background tab no longer hang until timeout.

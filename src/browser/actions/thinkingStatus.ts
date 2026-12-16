@@ -121,6 +121,13 @@ function resolveThinkingStatusInterval(intervalMs?: number): number | null {
   return 30_000;
 }
 
+export async function readThinkingStatusFingerprint(
+  Runtime: ChromeClient["Runtime"],
+): Promise<string | null> {
+  const snapshot = await readThinkingStatus(Runtime);
+  return snapshot ? buildThinkingStatusFingerprint(snapshot) : null;
+}
+
 function buildThinkingStatusFingerprint(snapshot: ThinkingStatusSnapshot): string {
   return [
     snapshot.source,
