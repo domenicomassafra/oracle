@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.4 - 2026-12-17
+
+- Browser: wait for the Send button instead of pressing Enter while ChatGPT is thinking; recognize new prompts in reused exchange containers and preserve the last confirmed identity during follow-up submission.
+
 ## 0.27.3 - 2026-12-16
 
 **Highlights:** dead ChatGPT conversations fail with an explicit error instead of waiting for the timeout.

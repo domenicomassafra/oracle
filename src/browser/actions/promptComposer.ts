@@ -30,6 +30,7 @@ import { buildAttachmentProgressExpression } from "./attachmentProgress.js";
 import { buildActiveComposerRootExpression } from "./composerRoot.js";
 import { buildInstallCompletionAnnouncementExpression } from "./completionAnnouncement.js";
 import { activateWebSearch } from "./webSearch.js";
+import { readThinkingActivity } from "./thinkingStatus.js";
 
 const ENTER_KEY_EVENT = {
   key: "Enter",
@@ -356,6 +357,17 @@ export async function submitPrompt(
     })
     .catch(() => undefined);
 
+  // ChatGPT can append a new exchange inside an existing turn container.
+  const baselineLastTurn =
+    deps.baselineTurns && deps.baselineTurns > 0
+      ? await runtime
+          .evaluate({
+            expression: `(${buildConversationTurnListExpression()}).at(-1)?.innerText ?? ''`,
+            returnByValue: true,
+          })
+          .then(({ result }) => (typeof result.value === "string" ? result.value : undefined))
+          .catch(() => undefined)
+      : undefined;
   const clicked = await attemptSendButton(
     runtime,
     input,
@@ -381,6 +393,7 @@ export async function submitPrompt(
     commitTimeoutMs,
     logger,
     deps.baselineTurns ?? undefined,
+    baselineLastTurn,
   );
 }
 
@@ -844,9 +857,6 @@ async function attemptSendButton(
     if (status === "clicked") {
       return true;
     }
-    if (status === "missing") {
-      break;
-    }
     previousPoint = undefined;
     await delay(100);
   }
@@ -868,6 +878,15 @@ async function attemptSendButton(
       stage: "submit-prompt",
       code: "send-button-unstable",
     });
+  }
+  if ((await readThinkingActivity(Runtime)).strong) {
+    throw new BrowserAutomationError(
+      "ChatGPT is still thinking at the send deadline; no Enter fallback was sent.",
+      {
+        stage: "submit-prompt",
+        code: "send-button-not-ready",
+      },
+    );
   }
   return false;
 }
@@ -1158,6 +1177,7 @@ async function verifyPromptCommitted(
   timeoutMs: number,
   logger?: BrowserLogger,
   baselineTurns?: number,
+  baselineLastTurn?: string,
 ): Promise<number | null> {
   const deadline = Date.now() + timeoutMs;
   const encodedPrompt = JSON.stringify(prompt.trim());
@@ -1229,6 +1249,11 @@ async function verifyPromptCommitted(
 		        (normalizedPromptPrefix.length > 30 && lastTurn.includes(normalizedPromptPrefix)));
 		    const baseline = ${baselineLiteral};
 		    const hasNewTurn = baseline < 0 ? false : normalizedTurns.length > baseline;
+        const before = ${JSON.stringify(baselineLastTurn ?? null)};
+        const sharedTurnMatched =
+          before !== null && baseline > 0 && normalizedTurns.length === baseline &&
+          normalizedPrompt.length > 0 && lastTurn.includes(normalizedPrompt) &&
+          !normalize(before).includes(normalizedPrompt);
 		    const stopVisible = Boolean(document.querySelector(${stopSelectorLiteral}));
 		    const assistantVisible = Boolean(
 		      document.querySelector(${assistantSelectorLiteral}) ||
@@ -1248,6 +1273,7 @@ async function verifyPromptCommitted(
 	      prefixMatched,
 	      lastMatched,
 	      hasNewTurn,
+          sharedTurnMatched,
 	      stopVisible,
       assistantVisible,
       composerCleared,
@@ -1271,7 +1297,10 @@ async function verifyPromptCommitted(
     const matchesPrompt = Boolean(info?.lastMatched || info?.userMatched || info?.prefixMatched);
     const baselineUnknown =
       typeof info?.baseline === "number" ? info.baseline < 0 : baselineLiteral < 0;
-    if (matchesPrompt && (baselineUnknown || info?.hasNewTurn)) {
+    if (
+      (matchesPrompt && (baselineUnknown || info?.hasNewTurn)) ||
+      (info?.sharedTurnMatched && info.composerCleared && info.inConversation)
+    ) {
       return typeof turnsCount === "number" && Number.isFinite(turnsCount) ? turnsCount : null;
     }
     const fallbackCommit =
@@ -1313,6 +1342,7 @@ interface CommitProbeState {
   prefixMatched?: boolean;
   lastMatched?: boolean;
   hasNewTurn?: boolean;
+  sharedTurnMatched?: boolean;
   stopVisible?: boolean;
   assistantVisible?: boolean;
   composerCleared?: boolean;

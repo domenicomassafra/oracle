@@ -822,6 +822,40 @@ describe("ChatGPT UI warning detection", () => {
 });
 
 describe("browser follow-ups", () => {
+  test("keeps the previous confirmed hash when either browser submission callback runs", async () => {
+    // Both closures persist runtime hints before commit verification. Exercise those actual
+    // callbacks with their captured state (local and remote paths).
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../../src/browser/index.ts", import.meta.url), "utf8");
+    const callbacks = [
+      ...source.matchAll(
+        /const markPromptSubmitted = async \(\): Promise<void> => \{([\s\S]*?)\n  \};/g,
+      ),
+    ];
+    expect(callbacks).toHaveLength(2);
+    for (const [, body] of callbacks) {
+      for (const initialHash of [null, "confirmed-previous-turn"]) {
+        const run = new Function(
+          "initialHash",
+          `return (async () => {
+          let promptSubmitted = false;
+          let submittedPromptHash = initialHash;
+          let persisted;
+          const emitRuntimeHint = async () => { persisted = {promptSubmitted, submittedPromptHash}; };
+          const conversationUrlMonitor = undefined;
+          const config = {};
+          await (async () => {${body}})();
+          return persisted;
+        })();`,
+        );
+        await expect(run(initialHash)).resolves.toEqual({
+          promptSubmitted: true,
+          submittedPromptHash: initialHash,
+        });
+      }
+    }
+  });
+
   test("rejects direct attachment basename collisions before launching Chrome", async () => {
     await expect(
       runBrowserMode({

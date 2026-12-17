@@ -80,6 +80,25 @@ describe("ChatGPT Chat/Work semantic layout", () => {
     );
     expect(await readSubmittedPromptFingerprint(r, ["stable-turn"])).toBeUndefined();
   });
+  test("fingerprints the latest user in a shared exchange, never the older prompt", async () => {
+    const { document, turn } = fixture();
+    const r = runtime(document);
+    const previous = await readUserMessageIds(r);
+    turn.append(
+      node(
+        "div",
+        {
+          "data-content-search-unit-key": "hydrating:3:user",
+          "data-message-id": "followup-id",
+        },
+        [node("div", { "data-user-message-bubble": "true" }, [], "follow-up")],
+      ),
+    );
+    expect(evaluate(buildConversationTurnCountExpression(), document)).toBe(1);
+    expect(await readSubmittedPromptFingerprint(r, previous)).toBe(
+      browserPromptFingerprint("follow-up", "followup-id"),
+    );
+  });
   test("ignores nested legacy wrappers inside the canonical new wrapper", () => {
     const { document, turn } = fixture();
     turn.append(node("div", { "data-testid": "conversation-turn-1" }));

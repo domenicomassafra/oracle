@@ -228,6 +228,54 @@ describe("promptComposer", () => {
     }
   });
 
+  test.each([
+    ["previous exchange", "", true],
+    ["previous exchange", "new prompt", false],
+    ["previous exchange new prompt", "", false],
+    [undefined, "", false],
+  ] as const)(
+    "checks shared turn against pre-send text %s and draft %s",
+    async (before, draft, accepted) => {
+      vi.useFakeTimers();
+      try {
+        const turn = { innerText: "previous exchange new prompt" };
+        const editor = { innerText: draft };
+        const document = {
+          querySelector: (selector: string) =>
+            selector.includes("prompt-textarea") ? editor : null,
+          querySelectorAll: (selector: string) =>
+            selector === CONVERSATION_TURN_CONTAINER_SELECTOR ? [turn] : [],
+        };
+        const runtime = {
+          evaluate: vi.fn(async ({ expression }: { expression: string }) => ({
+            result: {
+              value: Function(
+                "document",
+                "HTMLTextAreaElement",
+                "location",
+                "return " + expression,
+              )(document, class {}, { href: "https://chatgpt.com/c/reused" }),
+            },
+          })),
+        };
+        const promise = promptComposer.verifyPromptCommitted(
+          runtime as never,
+          "new prompt",
+          150,
+          undefined,
+          1,
+          before,
+        );
+        const assertion = accepted
+          ? expect(promise).resolves.toBe(1)
+          : expect(promise).rejects.toThrow(/prompt did not appear/i);
+        await Promise.all([assertion, vi.advanceTimersByTimeAsync(250)]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   test.each([5, 50_001])(
     "commit timeout at %i chars stays ambiguous, never too-large",
     async (length) => {
@@ -1082,6 +1130,47 @@ describe("promptComposer", () => {
     }
   });
 
+  test("clicks the send button when it appears after the first few polls", async () => {
+    vi.useFakeTimers();
+    try {
+      const missing = { result: { value: { status: "missing" } } };
+      const evaluate = vi
+        .fn()
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValueOnce(missing)
+        .mockResolvedValue({ result: { value: { status: "point", x: 10, y: 20 } } });
+      const input = { dispatchMouseEvent: vi.fn() };
+      const result = promptComposer.attemptSendButton({ evaluate } as never, input as never);
+      await vi.runAllTimersAsync();
+
+      await expect(result).resolves.toBe(true);
+      expect(input.dispatchMouseEvent).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("refuses Enter fallback if ChatGPT is still thinking at the send deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const evaluate = vi.fn(async ({ expression }: { expression: string }) => ({
+        result: {
+          value: expression.includes("return readThinkingActivity()")
+            ? { active: true, strong: true }
+            : { status: "missing" },
+        },
+      }));
+      const input = { dispatchMouseEvent: vi.fn(), dispatchKeyEvent: vi.fn() };
+      const result = promptComposer.attemptSendButton({ evaluate } as never, input as never);
+      const assertion = expect(result).rejects.toThrow(/still thinking/i);
+      await Promise.all([assertion, vi.runAllTimersAsync()]);
+      expect(input.dispatchMouseEvent).not.toHaveBeenCalled();
+      expect(input.dispatchKeyEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("uses one Enter key sequence only when no send-button click was issued", async () => {
     vi.useFakeTimers();
     try {
@@ -1135,7 +1224,7 @@ describe("promptComposer", () => {
         "hello",
         logger as never,
       );
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.runAllTimersAsync();
 
       await expect(result).resolves.toBe(1);
       expect(input.dispatchKeyEvent).toHaveBeenCalledTimes(2);

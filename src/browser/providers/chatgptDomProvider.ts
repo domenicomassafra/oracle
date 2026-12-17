@@ -61,7 +61,7 @@ async function submitPromptViaAdapter(ctx: ProviderDomFlowContext): Promise<void
     typeof committedTurns === "number" && Number.isFinite(committedTurns) ? committedTurns : null;
   if (
     state.committedTurns != null &&
-    (state.baselineTurns == null || state.committedTurns > state.baselineTurns)
+    (state.baselineTurns == null || state.committedTurns >= state.baselineTurns)
   ) {
     state.baselineTurns = Math.max(0, state.committedTurns - 1);
   }

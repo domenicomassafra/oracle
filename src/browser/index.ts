@@ -950,7 +950,6 @@ async function runBrowserModeInternal(
   };
   const markPromptSubmitted = async (): Promise<void> => {
     promptSubmitted = true;
-    submittedPromptHash = null;
     await emitRuntimeHint();
     void conversationUrlMonitor?.schedule("post-submit", config.timeoutMs ?? 120_000);
   };
@@ -1699,10 +1698,8 @@ async function runBrowserModeInternal(
         previousUserMessageIds,
         config.inputTimeoutMs,
       );
-      if (renderedPromptHash) {
-        submittedPromptHash = renderedPromptHash;
-        await emitRuntimeHint();
-      }
+      submittedPromptHash = renderedPromptHash ?? null;
+      await emitRuntimeHint();
       if (typeof providerBaselineTurns === "number" && Number.isFinite(providerBaselineTurns)) {
         baselineTurns = providerBaselineTurns;
       }
@@ -2891,7 +2888,6 @@ async function runRemoteBrowserMode(
   };
   const markPromptSubmitted = async (): Promise<void> => {
     promptSubmitted = true;
-    submittedPromptHash = null;
     await emitRuntimeHint();
     void conversationUrlMonitor?.schedule("post-submit", config.timeoutMs ?? 120_000);
   };
@@ -3234,10 +3230,8 @@ async function runRemoteBrowserMode(
         previousUserMessageIds,
         config.inputTimeoutMs,
       );
-      if (renderedPromptHash) {
-        submittedPromptHash = renderedPromptHash;
-        await emitRuntimeHint();
-      }
+      submittedPromptHash = renderedPromptHash ?? null;
+      await emitRuntimeHint();
       if (typeof providerBaselineTurns === "number" && Number.isFinite(providerBaselineTurns)) {
         baselineTurns = providerBaselineTurns;
       }
