@@ -167,6 +167,9 @@ export async function performSessionRun({
       }
       const runnerDeps = {
         ...browserDeps,
+        checkpointAnswer: async (answer: string) => {
+          await writeAssistantOutput(runOptions.writeOutputPath, answer, log);
+        },
         persistRuntimeHint: async (
           runtime: BrowserRuntimeMetadata,
           modelSelection?: BrowserModelSelectionEvidence,

@@ -584,7 +584,12 @@ export async function createRemoteServer(
         type: "result",
         result: sanitizeResult(
           result,
-          artifactRegistration.warnings,
+          [
+            ...(result.warnings ?? []).filter(
+              (warning) => warning.code === "browser-follow-up-not-sent",
+            ),
+            ...artifactRegistration.warnings,
+          ],
           resolveBrowserNoFocus(payload.browserConfig),
         ),
       });

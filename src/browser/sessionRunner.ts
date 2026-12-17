@@ -68,6 +68,7 @@ interface RunBrowserSessionArgs {
 export interface BrowserSessionRunnerDeps {
   assemblePrompt?: typeof assembleBrowserPrompt;
   executeBrowser?: BrowserExecutor;
+  checkpointAnswer?: BrowserRunOptions["checkpointAnswer"];
   persistRuntimeHint?: (
     runtime: BrowserRuntimeMetadata,
     modelSelection?: BrowserModelSelectionEvidence,
@@ -211,6 +212,7 @@ export async function runBrowserSessionExecution(
       promptArtifacts,
       executeBrowser,
       persistRuntimeHint,
+      checkpointAnswer: deps.checkpointAnswer,
       signal,
     });
   } finally {
@@ -225,6 +227,7 @@ async function executeAssembledBrowserSession({
   promptArtifacts,
   executeBrowser,
   persistRuntimeHint,
+  checkpointAnswer,
   signal,
 }: {
   runOptions: RunOracleOptions;
@@ -233,6 +236,7 @@ async function executeAssembledBrowserSession({
   promptArtifacts: Awaited<ReturnType<typeof assembleBrowserPrompt>>;
   executeBrowser: NonNullable<BrowserSessionRunnerDeps["executeBrowser"]>;
   persistRuntimeHint: NonNullable<BrowserSessionRunnerDeps["persistRuntimeHint"]>;
+  checkpointAnswer?: BrowserSessionRunnerDeps["checkpointAnswer"];
   signal?: AbortSignal;
 }): Promise<BrowserExecutionResult> {
   if (runOptions.verbose) {
@@ -330,6 +334,7 @@ async function executeAssembledBrowserSession({
       generateImagePath: runOptions.generateImage,
       outputPath: runOptions.outputPath,
       followUpPrompts: runOptions.browserFollowUps,
+      checkpointAnswer,
       signal,
       closeOwnedTabOnCancel: !executionBrowserConfig.keepBrowser,
       runtimeHintCb: async (runtime, modelSelection) => {
@@ -364,13 +369,16 @@ async function executeAssembledBrowserSession({
       `[browser] Thinking effort evidence: ${formatBrowserThinkingSelectionEvidence(thinkingSelection)}`,
     );
   }
-  const warnings = buildBrowserRunWarnings({
-    runOptions,
-    browserConfig,
-    inputTokens: promptArtifacts.estimatedInputTokens,
-    elapsedMs: browserResult.tookMs,
-    modelSelection,
-  });
+  const warnings = [
+    ...(browserResult.warnings ?? []),
+    ...buildBrowserRunWarnings({
+      runOptions,
+      browserConfig,
+      inputTokens: promptArtifacts.estimatedInputTokens,
+      elapsedMs: browserResult.tookMs,
+      modelSelection,
+    }),
+  ];
   for (const warning of warnings) {
     log(chalk.yellow(`[browser] ${warning.message}`));
   }

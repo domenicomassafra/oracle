@@ -2,6 +2,8 @@
 
 ## 0.27.5 - 2026-12-17
 
+- Browser: checkpoint each verified reply in `--write-output` before sending another prompt. An unsent follow-up returns completed turns with an explicit warning; uncertain submissions still fail. Do not press Enter when a follow-up Send button is unavailable, and fall back to the captured response after one unsuccessful Markdown copy.
+
 - Gemini apps: a turn holding only the tool consent card ("Consenti a Gemini di usare ...?") is never saved as the answer; Oracle keeps waiting for the next card or the real reply, clicks "Allow once" again if Gemini reuses the same buttons, and fails with a clear error after 20 polls of card only. Fixes the run that ended after 1-2 consents with the card text as the result.
 - Browser: `oracle session <id> --harvest` / `status --browser-tabs` give each tab 8 s (all tabs checked in parallel); the one-shot harvest process exits 3 s after it finishes or fails even if a stuck tab socket stays open to answer (`Tab did not answer within …`) instead of hanging forever on one stuck tab (reproduced on the MiniPC: no output after 100 s).
 - Browser: the manual-login Chrome profile is named "Oracle (agenti)" at launch (unless a name was chosen), so its window is recognizable.

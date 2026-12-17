@@ -378,6 +378,12 @@ export async function submitPrompt(
     deps?.attachmentNavigationUrl,
   );
   if (!clicked) {
+    if ((deps.baselineTurns ?? 0) > 0) {
+      throw new BrowserAutomationError(
+        "Follow-up Send button was not ready; no Enter fallback was sent.",
+        { stage: "submit-prompt", code: "follow-up-send-button-missing" },
+      );
+    }
     await dispatchEnterKey(input);
     logger("Submitted prompt via Enter key");
   } else {
@@ -757,8 +763,9 @@ async function attemptSendButton(
     for (const selector of selectors) {
       candidates.push(...Array.from(document.querySelectorAll(selector)));
     }
-    const button = candidates.find((node) => isVisible(node) && isEnabled(node)) || null;
-    if (!button) return { status: 'missing' };
+    const visible = candidates.filter(isVisible);
+    const button = visible.find(isEnabled) || null;
+    if (!button) return { status: visible.length ? 'disabled' : 'missing' };
     const rect = button.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       const x = rect.left + rect.width / 2;
@@ -786,6 +793,7 @@ async function attemptSendButton(
   let previousPoint: { x: number; y: number } | undefined;
   let activated = false;
   let foundButton = false;
+  let lastStatus: string | undefined;
   let attachmentMenuChecked = !needAttachment;
   while (Date.now() < deadline) {
     if (needAttachment) {
@@ -831,10 +839,15 @@ async function attemptSendButton(
     }
     const { result } = await Runtime.evaluate({ expression: script, returnByValue: true });
     const value = result.value as
-      | { status?: "clicked" | "missing" | "point" | "settling"; x?: number; y?: number }
+      | {
+          status?: "clicked" | "missing" | "disabled" | "point" | "settling";
+          x?: number;
+          y?: number;
+        }
       | string
       | undefined;
     const status = typeof value === "string" ? value : value?.status;
+    lastStatus = status;
     if (status === "point" || status === "settling") foundButton = true;
     if (
       status === "point" &&
@@ -879,6 +892,7 @@ async function attemptSendButton(
       code: "send-button-unstable",
     });
   }
+  logger?.(`[browser] Send button fallback at deadline: ${lastStatus ?? "unknown"}.`);
   if ((await readThinkingActivity(Runtime)).strong) {
     throw new BrowserAutomationError(
       "ChatGPT is still thinking at the send deadline; no Enter fallback was sent.",
@@ -1362,6 +1376,7 @@ function summarizeCommitProbe(probe: CommitProbeState): Record<string, unknown> 
     userMatched: probe.userMatched,
     prefixMatched: probe.prefixMatched,
     lastMatched: probe.lastMatched,
+    sharedTurnMatched: probe.sharedTurnMatched,
     hasNewTurn: probe.hasNewTurn,
     stopVisible: probe.stopVisible,
     assistantVisible: probe.assistantVisible,

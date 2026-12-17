@@ -557,6 +557,51 @@ describe("runBrowserSessionExecution", () => {
     );
   });
 
+  test("passes checkpoint callback and preserves an incomplete follow-up warning", async () => {
+    const checkpointAnswer = vi.fn();
+    const warning = {
+      code: "browser-follow-up-not-sent",
+      severity: "warning" as const,
+      message: "Follow-up 1/1 not sent",
+    };
+    const executeBrowser = vi.fn(async (options) => {
+      await options.checkpointAnswer?.("first answer");
+      return {
+        answerText: "first answer",
+        answerMarkdown: "first answer",
+        tookMs: 1,
+        answerTokens: 2,
+        answerChars: 12,
+        warnings: [warning],
+      };
+    });
+    const result = await runBrowserSessionExecution(
+      {
+        runOptions: { ...baseRunOptions, browserFollowUps: ["next"] },
+        browserConfig: baseConfig,
+        cwd: "/repo",
+        log: vi.fn(),
+      },
+      {
+        executeBrowser,
+        checkpointAnswer,
+        assemblePrompt: async () => ({
+          markdown: "prompt",
+          composerText: "prompt",
+          estimatedInputTokens: 5,
+          attachments: [],
+          inlineFileCount: 0,
+          tokenEstimateIncludesInlineFiles: false,
+          attachmentsPolicy: "auto",
+          attachmentMode: "inline",
+          fallback: null,
+        }),
+      },
+    );
+    expect(checkpointAnswer).toHaveBeenCalledWith("first answer");
+    expect(result.warnings).toContainEqual(warning);
+  });
+
   test("passes browser follow-up prompts into the browser runner", async () => {
     const executeBrowser = vi.fn(async () => ({
       answerText: "ok",

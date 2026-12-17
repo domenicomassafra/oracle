@@ -1060,6 +1060,34 @@ describe("performSessionRun", () => {
     },
   );
 
+  test("checkpoints the first browser answer before a follow-up can fail", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oracle-e593-"));
+    const target = path.join(tmpDir, "answer.md");
+    vi.mocked(fsPromises.writeFile).mockRestore();
+    try {
+      vi.mocked(runBrowserSessionExecution).mockImplementationOnce(async (_args, deps) => {
+        await deps?.checkpointAnswer?.("## First answer");
+        expect(fs.readFileSync(target, "utf8")).toBe("## First answer\n");
+        throw new BrowserAutomationError("follow-up failed", { stage: "submit-prompt" });
+      });
+      await expect(
+        performSessionRun({
+          sessionMeta: baseSessionMeta,
+          runOptions: { ...baseRunOptions, browserFollowUps: ["next"], writeOutputPath: target },
+          mode: "browser",
+          browserConfig: { chromePath: null },
+          cwd: tmpDir,
+          log,
+          write,
+          version: cliVersion,
+        }),
+      ).rejects.toThrow("follow-up failed");
+      expect(fs.readFileSync(target, "utf8")).toBe("## First answer\n");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   test("invokes browser runner when mode is browser", async () => {
     vi.mocked(runBrowserSessionExecution).mockResolvedValue({
       usage: { inputTokens: 100, outputTokens: 50, reasoningTokens: 0, totalTokens: 150 },

@@ -300,7 +300,7 @@ oracle --engine browser \
   --browser-follow-up "Now give the final decision with the smallest safe next step."
 ```
 
-The CLI output and saved `transcript.md` include each captured turn. For PR validation, compare a one-shot run with the same initial prompt against a two-turn run that asks the model to challenge itself; record concrete differences such as additional failure modes, test cases, or rollback steps rather than claiming a fixed quality percentage.
+The CLI output and saved `transcript.md` include each captured turn. With direct browser execution and `--write-output`, the CLI also saves each completed turn before submitting the next prompt. The file may therefore exist while the run is active. If a follow-up cannot be sent, Oracle returns the completed turns and warns about the missing follow-up; an ambiguous submission still fails without discarding the checkpoint. If Copy fails, the captured answer text is used and Markdown formatting may differ. For PR validation, compare a one-shot run with the same initial prompt against a two-turn run that asks the model to challenge itself; record concrete differences such as additional failure modes, test cases, or rollback steps rather than claiming a fixed quality percentage.
 
 Guardrails for agents:
 

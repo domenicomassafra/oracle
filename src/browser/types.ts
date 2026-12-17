@@ -199,6 +199,8 @@ export interface BrowserRunOptions {
   outputPath?: string;
   /** Additional prompts to submit in the same browser conversation after the initial answer. */
   followUpPrompts?: string[];
+  /** Persist completed answers before attempting another browser turn. */
+  checkpointAnswer?: (answer: string) => Promise<void> | void;
   /**
    * Close a newly-created completed run tab even when the owning Chrome process
    * must remain alive. Used by long-lived shared browser services; incomplete

@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   __test__,
   classifyPreservedBrowserErrorForTest,
+  collectBrowserFollowUps,
   formatBrowserTurnTranscript,
   isLocalChromeHostForTest,
   maybeArchiveCompletedConversationForTest,
@@ -822,6 +823,107 @@ describe("ChatGPT UI warning detection", () => {
 });
 
 describe("browser follow-ups", () => {
+  const initialTurn = {
+    label: "Initial response",
+    answerText: "first",
+    answerMarkdown: "## first",
+    answerHtml: "<h2>first</h2>",
+  };
+  const draftProbe = {
+    composerCleared: false,
+    hasNewTurn: false,
+    userMatched: false,
+    prefixMatched: false,
+    lastMatched: false,
+    sharedTurnMatched: false,
+    stopVisible: false,
+    inConversation: true,
+  };
+
+  test.each(["follow-up-send-button-missing", "prompt-commit-timeout"])(
+    "saves the verified answer before a failed send (%s), returns it with a warning and never tries the next prompt",
+    async (code) => {
+      const checkpointAnswer = vi.fn();
+      const capture = vi.fn();
+      const submit = vi.fn(async () => {
+        expect(checkpointAnswer).toHaveBeenCalledWith("## first");
+        throw new BrowserAutomationError("send failed", { code, commitProbe: draftProbe });
+      });
+      const result = await collectBrowserFollowUps({
+        initialTurn,
+        followUpPrompts: ["next", "third"],
+        checkpointAnswer,
+        submit,
+        capture,
+        logger: vi.fn<(message: string) => void>(),
+      });
+      expect(submit).toHaveBeenCalledExactlyOnceWith("next");
+      expect(capture).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        answerMarkdown: "## first",
+        followUpWarning: {
+          code: "browser-follow-up-not-sent",
+          details: { followUpIndex: 1, followUpCount: 2, completedTurns: 1 },
+        },
+      });
+    },
+  );
+
+  test("keeps the checkpoint but refuses to report an uncertain commit or a failed response as success", async () => {
+    const checkpointAnswer = vi.fn();
+    const capture = vi.fn();
+    const uncertain = new BrowserAutomationError("uncertain", {
+      code: "prompt-commit-timeout",
+      commitProbe: { ...draftProbe, composerCleared: true },
+    });
+    await expect(
+      collectBrowserFollowUps({
+        initialTurn,
+        followUpPrompts: ["next"],
+        checkpointAnswer,
+        submit: vi.fn().mockRejectedValue(uncertain),
+        capture,
+        logger: vi.fn<(message: string) => void>(),
+      }),
+    ).rejects.toBe(uncertain);
+    expect(checkpointAnswer).toHaveBeenCalledWith("## first");
+    expect(capture).not.toHaveBeenCalled();
+    const responseError = new BrowserAutomationError("response failed", {
+      code: "assistant-timeout",
+    });
+    await expect(
+      collectBrowserFollowUps({
+        initialTurn,
+        followUpPrompts: ["next"],
+        checkpointAnswer,
+        submit: vi.fn(),
+        capture: vi.fn().mockRejectedValue(responseError),
+        logger: vi.fn<(message: string) => void>(),
+      }),
+    ).rejects.toBe(responseError);
+  });
+
+  test("checkpoints all completed turns before each next send and retains the original transcript format", async () => {
+    const checkpointAnswer = vi.fn();
+    const result = await collectBrowserFollowUps({
+      initialTurn,
+      followUpPrompts: ["second", "third"],
+      checkpointAnswer,
+      submit: vi.fn(),
+      capture: async (prompt, label) => ({
+        label,
+        answerText: prompt,
+        answerMarkdown: prompt,
+        answerHtml: "",
+      }),
+      logger: vi.fn<(message: string) => void>(),
+    });
+    expect(checkpointAnswer).toHaveBeenNthCalledWith(1, "## first");
+    expect(checkpointAnswer).toHaveBeenNthCalledWith(2, expect.stringContaining("## Follow-up 1"));
+    expect(result.answerMarkdown).toContain("## Follow-up 2");
+    expect(result.followUpWarning).toBeUndefined();
+  });
+
   test("keeps the previous confirmed hash when either browser submission callback runs", async () => {
     // Both closures persist runtime hints before commit verification. Exercise those actual
     // callbacks with their captured state (local and remote paths).

@@ -1171,76 +1171,88 @@ describe("promptComposer", () => {
     }
   });
 
-  test("uses one Enter key sequence only when no send-button click was issued", async () => {
-    vi.useFakeTimers();
-    try {
-      const runtime = {
-        evaluate: vi.fn(async ({ expression }: { expression: string }) => {
-          if (expression.includes("document.readyState")) {
-            return { result: { value: { ready: true, composer: true, fileInput: false } } };
-          }
-          if (expression.includes("focused: true")) {
-            return { result: { value: { focused: true } } };
-          }
-          if (expression.includes("editorText")) {
+  test.each([0, 1])(
+    "missing Send button: Enter is allowed only on an initial turn (baseline %i)",
+    async (baselineTurns) => {
+      vi.useFakeTimers();
+      try {
+        const runtime = {
+          evaluate: vi.fn(async ({ expression }: { expression: string }) => {
+            if (expression.includes("document.readyState")) {
+              return { result: { value: { ready: true, composer: true, fileInput: false } } };
+            }
+            if (expression.includes("focused: true")) {
+              return { result: { value: { focused: true } } };
+            }
+            if (expression.includes("editorText")) {
+              return {
+                result: { value: { editorText: "hello", fallbackValue: "", activeValue: "hello" } },
+              };
+            }
+            if (expression.includes("button.scrollIntoView")) {
+              return { result: { value: { status: "missing" } } };
+            }
             return {
-              result: { value: { editorText: "hello", fallbackValue: "", activeValue: "hello" } },
-            };
-          }
-          if (expression.includes("button.scrollIntoView")) {
-            return { result: { value: { status: "missing" } } };
-          }
-          return {
-            result: {
-              value: {
-                baseline: 0,
-                turnsCount: 1,
-                userMatched: true,
-                prefixMatched: false,
-                lastMatched: true,
-                hasNewTurn: true,
-                stopVisible: true,
-                assistantVisible: false,
-                composerCleared: true,
-                inConversation: true,
+              result: {
+                value: {
+                  baseline: 0,
+                  turnsCount: 1,
+                  userMatched: true,
+                  prefixMatched: false,
+                  lastMatched: true,
+                  hasNewTurn: true,
+                  stopVisible: true,
+                  assistantVisible: false,
+                  composerCleared: true,
+                  inConversation: true,
+                },
               },
-            },
-          };
-        }),
-      };
-      const input = {
-        insertText: vi.fn(),
-        dispatchKeyEvent: vi.fn(),
-        dispatchMouseEvent: vi.fn(),
-      };
-      const logger = Object.assign(vi.fn(), { verbose: false });
+            };
+          }),
+        };
+        const input = {
+          insertText: vi.fn(),
+          dispatchKeyEvent: vi.fn(),
+          dispatchMouseEvent: vi.fn(),
+        };
+        const logger = Object.assign(vi.fn(), { verbose: false });
 
-      const result = submitPrompt(
-        {
-          runtime: runtime as never,
-          input: input as never,
-          baselineTurns: 0,
-        },
-        "hello",
-        logger as never,
-      );
-      await vi.runAllTimersAsync();
+        const result = submitPrompt(
+          {
+            runtime: runtime as never,
+            input: input as never,
+            baselineTurns,
+          },
+          "hello",
+          logger as never,
+        );
+        if (baselineTurns > 0) {
+          const refused = expect(result).rejects.toMatchObject({
+            details: { code: "follow-up-send-button-missing" },
+          });
+          await Promise.all([refused, vi.runAllTimersAsync()]);
+          expect(input.dispatchKeyEvent).not.toHaveBeenCalled();
+          expect(input.dispatchMouseEvent).not.toHaveBeenCalled();
+          return;
+        }
+        await vi.runAllTimersAsync();
 
-      await expect(result).resolves.toBe(1);
-      expect(input.dispatchKeyEvent).toHaveBeenCalledTimes(2);
-      expect(input.dispatchKeyEvent).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({ type: "keyDown", key: "Enter" }),
-      );
-      expect(input.dispatchKeyEvent).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ type: "keyUp", key: "Enter" }),
-      );
-      expect(input.dispatchMouseEvent).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        await expect(result).resolves.toBe(1);
+        expect(input.dispatchKeyEvent).toHaveBeenCalledTimes(2);
+        expect(input.dispatchKeyEvent).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ type: "keyDown", key: "Enter" }),
+        );
+        expect(input.dispatchKeyEvent).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ type: "keyUp", key: "Enter" }),
+        );
+        expect(input.dispatchMouseEvent).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   test("waits for a delayed trusted click without issuing a second send", async () => {
     vi.useFakeTimers();

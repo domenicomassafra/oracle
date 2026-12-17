@@ -790,6 +790,11 @@ describe("remote browser service", () => {
                   severity: "warning",
                   message: "host-only warning /Users/private/profile",
                 },
+                {
+                  code: "browser-follow-up-not-sent",
+                  severity: "warning",
+                  message: "Follow-up 1/1 not sent; returning 1 completed turn.",
+                },
               ],
             };
             return result;
@@ -811,6 +816,11 @@ describe("remote browser service", () => {
       expect(result.answerText).toBe("done\n\nGenerated 2 images.");
       expect(result.answerMarkdown).toBe("done\n\n*Generated 2 images.*");
       expect(result.warnings).toEqual([
+        {
+          code: "browser-follow-up-not-sent",
+          severity: "warning",
+          message: "Follow-up 1/1 not sent; returning 1 completed turn.",
+        },
         {
           code: "remote-artifact-registration-failed",
           severity: "warning",

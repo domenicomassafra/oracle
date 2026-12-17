@@ -88,6 +88,7 @@ import { estimateTokenCount, withRetries, delay } from "./utils.js";
 import type {
   BrowserModelSelectionEvidence,
   BrowserThinkingSelectionEvidence,
+  BrowserRunWarning,
   SessionArtifact,
 } from "../sessionStore.js";
 import { CHATGPT_URL, DEFAULT_MODEL_STRATEGY } from "./constants.js";
@@ -443,6 +444,82 @@ export function formatBrowserTurnTranscript(turns: BrowserConversationTurn[]): {
   return {
     answerText: answerMarkdown,
     answerMarkdown,
+  };
+}
+
+type CapturedBrowserTurn = BrowserConversationTurn & { answerHtml: string };
+
+export async function collectBrowserFollowUps({
+  initialTurn,
+  followUpPrompts,
+  checkpointAnswer,
+  submit,
+  capture,
+  logger,
+  signal,
+}: {
+  initialTurn: CapturedBrowserTurn;
+  followUpPrompts: string[];
+  checkpointAnswer?: BrowserRunOptions["checkpointAnswer"];
+  submit: (prompt: string) => Promise<void>;
+  capture: (prompt: string, label: string) => Promise<CapturedBrowserTurn>;
+  logger: BrowserLogger;
+  signal?: AbortSignal;
+}): Promise<{
+  answerText: string;
+  answerMarkdown: string;
+  answerHtml: string;
+  followUpWarning?: BrowserRunWarning;
+}> {
+  const turns = [initialTurn];
+  let followUpWarning: BrowserRunWarning | undefined;
+  for (const [index, prompt] of followUpPrompts.entries()) {
+    await checkpointAnswer?.(formatBrowserTurnTranscript(turns).answerMarkdown);
+    logger(`[browser] Sending follow-up ${index + 1}/${followUpPrompts.length}`);
+    try {
+      await submit(prompt);
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof BrowserAutomationError)) throw error;
+      const code = error.details?.code;
+      const probe = error.details?.commitProbe as Record<string, unknown> | undefined;
+      // Only treat a known unsent draft as a partial success; uncertain commits still fail.
+      const unsentDraft =
+        code === "prompt-commit-timeout" &&
+        probe?.composerCleared === false &&
+        probe.hasNewTurn === false &&
+        probe.userMatched === false &&
+        probe.prefixMatched === false &&
+        probe.lastMatched === false &&
+        probe.sharedTurnMatched !== true &&
+        probe.stopVisible === false &&
+        probe.inConversation === true;
+      if (
+        !unsentDraft &&
+        code !== "follow-up-send-button-missing" &&
+        code !== "send-button-not-ready" &&
+        code !== "send-button-unstable"
+      )
+        throw error;
+      followUpWarning = {
+        code: "browser-follow-up-not-sent",
+        severity: "warning",
+        message: `Follow-up ${index + 1}/${followUpPrompts.length} not sent: ${error.message}. Returning ${turns.length} completed turn(s).`,
+        details: {
+          followUpIndex: index + 1,
+          followUpCount: followUpPrompts.length,
+          completedTurns: turns.length,
+          cause: code,
+        },
+      };
+      break;
+    }
+    const turn = await capture(prompt, `Follow-up ${index + 1}`);
+    turns.push({ ...turn, prompt });
+  }
+  return {
+    ...formatBrowserTurnTranscript(turns),
+    answerHtml: turns.length === 1 ? initialTurn.answerHtml : "",
+    followUpWarning,
   };
 }
 
@@ -2020,27 +2097,10 @@ async function runBrowserModeInternal(
       let turnAnswerText = turnAnswer.text;
       const turnAnswerHtml = turnAnswer.html ?? "";
       const copiedMarkdown = await raceWithDisconnect(
-        withRetries(
-          async () => {
-            const attempt = await captureAssistantMarkdown(Runtime, turnAnswer.meta, logger);
-            if (!attempt) {
-              throw new Error("copy-missing");
-            }
-            return attempt;
-          },
-          {
-            retries: 2,
-            delayMs: 350,
-            onRetry: (attempt, error) => {
-              if (options.verbose) {
-                logger(
-                  `[retry] Markdown capture attempt ${attempt + 1}: ${error instanceof Error ? error.message : error}`,
-                );
-              }
-            },
-          },
-        ),
+        captureAssistantMarkdown(Runtime, turnAnswer.meta, logger),
       ).catch(() => null);
+      if (!copiedMarkdown)
+        logger("[browser] Markdown copy fallback: using captured assistant text.");
       let turnAnswerMarkdown = copiedMarkdown ?? turnAnswerText;
 
       const promptEchoMatcher = buildPromptEchoMatcher(turnPrompt);
@@ -2163,50 +2223,39 @@ async function runBrowserModeInternal(
       };
     };
 
-    const turns: BrowserConversationTurn[] = [];
-    const initialTurn = await captureAssistantTurn(promptText, "Initial response");
-    turns.push(initialTurn);
-    answerText = initialTurn.answerText;
-    answerMarkdown = initialTurn.answerMarkdown;
-    answerHtml = initialTurn.answerHtml;
+    const { followUpWarning, ...completedTurns } = await collectBrowserFollowUps({
+      initialTurn: await captureAssistantTurn(promptText, "Initial response"),
+      followUpPrompts,
+      checkpointAnswer: options.checkpointAnswer,
+      capture: captureAssistantTurn,
+      logger,
+      signal: options.signal,
+      submit: async (followUpPrompt) => {
+        await acquireProfileLockIfNeeded();
+        try {
+          await raceWithDisconnect(clearPromptComposer(Runtime, logger));
+          await raceWithDisconnect(ensurePromptReady(Runtime, config.inputTimeoutMs, logger));
+          const submission = await runSubmissionWithRecovery({
+            prompt: followUpPrompt,
+            attachments: [],
+            submit: (submissionPrompt, submissionAttachments) =>
+              raceWithDisconnect(submitOnce(submissionPrompt, submissionAttachments)),
+            reloadPromptComposer,
+            prepareFallbackSubmission: async () => {
+              await raceWithDisconnect(clearPromptComposer(Runtime, logger));
+              await raceWithDisconnect(ensurePromptReady(Runtime, config.inputTimeoutMs, logger));
+            },
+            logger,
+          });
+          baselineTurns = submission.baselineTurns;
+          baselineAssistantText = submission.baselineAssistantText;
+        } finally {
+          await releaseProfileLockIfHeld();
+        }
+      },
+    });
+    ({ answerText, answerMarkdown, answerHtml } = completedTurns);
 
-    for (let index = 0; index < followUpPrompts.length; index += 1) {
-      const followUpPrompt = followUpPrompts[index];
-      logger(`[browser] Sending follow-up ${index + 1}/${followUpPrompts.length}`);
-      await acquireProfileLockIfNeeded();
-      try {
-        await raceWithDisconnect(clearPromptComposer(Runtime, logger));
-        await raceWithDisconnect(ensurePromptReady(Runtime, config.inputTimeoutMs, logger));
-        const submission = await runSubmissionWithRecovery({
-          prompt: followUpPrompt,
-          attachments: [],
-          submit: (submissionPrompt, submissionAttachments) =>
-            raceWithDisconnect(submitOnce(submissionPrompt, submissionAttachments)),
-          reloadPromptComposer,
-          prepareFallbackSubmission: async () => {
-            await raceWithDisconnect(clearPromptComposer(Runtime, logger));
-            await raceWithDisconnect(ensurePromptReady(Runtime, config.inputTimeoutMs, logger));
-          },
-          logger,
-        });
-        baselineTurns = submission.baselineTurns;
-        baselineAssistantText = submission.baselineAssistantText;
-      } finally {
-        await releaseProfileLockIfHeld();
-      }
-      const turn = await captureAssistantTurn(followUpPrompt, `Follow-up ${index + 1}`);
-      turns.push({ ...turn, prompt: followUpPrompt });
-      answerText = turn.answerText;
-      answerMarkdown = turn.answerMarkdown;
-      answerHtml = turn.answerHtml;
-    }
-
-    if (turns.length > 1) {
-      const formatted = formatBrowserTurnTranscript(turns);
-      answerText = formatted.answerText;
-      answerMarkdown = formatted.answerMarkdown;
-      answerHtml = "";
-    }
     if (connectionClosedUnexpectedly) {
       // Bail out on mid-run disconnects so the session stays reattachable.
       throw new Error("Chrome disconnected before completion");
@@ -2294,6 +2343,7 @@ async function runBrowserModeInternal(
       answerText,
       answerMarkdown,
       answerHtml: answerHtml.length > 0 ? answerHtml : undefined,
+      warnings: followUpWarning ? [followUpWarning] : undefined,
       artifacts: savedArtifacts,
       providerNativeCapture: providerCapture.summary,
       generatedImages: imageArtifacts.generatedImages,
@@ -3510,26 +3560,11 @@ async function runRemoteBrowserMode(
       let turnAnswerText = turnAnswer.text;
       const turnAnswerHtml = turnAnswer.html ?? "";
 
-      const copiedMarkdown = await withRetries(
-        async () => {
-          const attempt = await captureAssistantMarkdown(Runtime, turnAnswer.meta, logger);
-          if (!attempt) {
-            throw new Error("copy-missing");
-          }
-          return attempt;
-        },
-        {
-          retries: 2,
-          delayMs: 350,
-          onRetry: (attempt, error) => {
-            if (options.verbose) {
-              logger(
-                `[retry] Markdown capture attempt ${attempt + 1}: ${error instanceof Error ? error.message : error}`,
-              );
-            }
-          },
-        },
-      ).catch(() => null);
+      const copiedMarkdown = await captureAssistantMarkdown(Runtime, turnAnswer.meta, logger).catch(
+        () => null,
+      );
+      if (!copiedMarkdown)
+        logger("[browser] Markdown copy fallback: using captured assistant text.");
 
       let turnAnswerMarkdown = copiedMarkdown ?? turnAnswerText;
       ({ answerText: turnAnswerText, answerMarkdown: turnAnswerMarkdown } =
@@ -3618,44 +3653,32 @@ async function runRemoteBrowserMode(
     };
 
     const followUpPrompts = normalizeBrowserFollowUpPrompts(options.followUpPrompts);
-    const turns: BrowserConversationTurn[] = [];
-    const initialTurn = await captureAssistantTurn(promptText, "Initial response");
-    turns.push(initialTurn);
-    answerText = initialTurn.answerText;
-    answerMarkdown = initialTurn.answerMarkdown;
-    answerHtml = initialTurn.answerHtml;
-
-    for (let index = 0; index < followUpPrompts.length; index += 1) {
-      const followUpPrompt = followUpPrompts[index];
-      logger(`[browser] Sending follow-up ${index + 1}/${followUpPrompts.length}`);
-      await clearPromptComposer(Runtime, logger);
-      await ensurePromptReady(Runtime, config.inputTimeoutMs, logger);
-      const submission = await runSubmissionWithRecovery({
-        prompt: followUpPrompt,
-        attachments: [],
-        submit: submitOnce,
-        reloadPromptComposer,
-        prepareFallbackSubmission: async () => {
-          await clearPromptComposer(Runtime, logger);
-          await ensurePromptReady(Runtime, config.inputTimeoutMs, logger);
-        },
-        logger,
-      });
-      baselineTurns = submission.baselineTurns;
-      baselineAssistantText = submission.baselineAssistantText;
-      const turn = await captureAssistantTurn(followUpPrompt, `Follow-up ${index + 1}`);
-      turns.push({ ...turn, prompt: followUpPrompt });
-      answerText = turn.answerText;
-      answerMarkdown = turn.answerMarkdown;
-      answerHtml = turn.answerHtml;
-    }
-
-    if (turns.length > 1) {
-      const formatted = formatBrowserTurnTranscript(turns);
-      answerText = formatted.answerText;
-      answerMarkdown = formatted.answerMarkdown;
-      answerHtml = "";
-    }
+    const { followUpWarning, ...completedTurns } = await collectBrowserFollowUps({
+      initialTurn: await captureAssistantTurn(promptText, "Initial response"),
+      followUpPrompts,
+      checkpointAnswer: options.checkpointAnswer,
+      capture: captureAssistantTurn,
+      logger,
+      signal: options.signal,
+      submit: async (followUpPrompt) => {
+        await clearPromptComposer(Runtime, logger);
+        await ensurePromptReady(Runtime, config.inputTimeoutMs, logger);
+        const submission = await runSubmissionWithRecovery({
+          prompt: followUpPrompt,
+          attachments: [],
+          submit: submitOnce,
+          reloadPromptComposer,
+          prepareFallbackSubmission: async () => {
+            await clearPromptComposer(Runtime, logger);
+            await ensurePromptReady(Runtime, config.inputTimeoutMs, logger);
+          },
+          logger,
+        });
+        baselineTurns = submission.baselineTurns;
+        baselineAssistantText = submission.baselineAssistantText;
+      },
+    });
+    ({ answerText, answerMarkdown, answerHtml } = completedTurns);
     const canSaveBrowserDownloadsLocally = isLocalChromeHost(host);
     const imageArtifacts = await collectGeneratedImageArtifacts({
       Browser: canSaveBrowserDownloadsLocally ? client.Browser : undefined,
@@ -3741,6 +3764,7 @@ async function runRemoteBrowserMode(
       answerText,
       answerMarkdown,
       answerHtml: answerHtml.length > 0 ? answerHtml : undefined,
+      warnings: followUpWarning ? [followUpWarning] : undefined,
       tookMs: durationMs,
       answerTokens,
       answerChars,
