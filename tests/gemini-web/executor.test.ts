@@ -744,7 +744,8 @@ describe("gemini-web executor", () => {
       attachments: [],
       config,
     });
-    if (expectClosed) expect(closeTab).toHaveBeenCalledWith(expect.anything(), "target-1", expect.anything());
+    if (expectClosed)
+      expect(closeTab).toHaveBeenCalledWith(expect.anything(), "target-1", expect.anything());
     else expect(closeTab).not.toHaveBeenCalled();
   });
 

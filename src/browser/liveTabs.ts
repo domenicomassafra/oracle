@@ -516,46 +516,46 @@ export async function collectChatGptTabs(
   const targets = await listChatGptTargets(options);
   const summaries: ChatGptTabSummary[] = await Promise.all(
     targets.map(async (target): Promise<ChatGptTabSummary> => {
-    try {
-      // A hung tab (for example a throttled background run) must not block the others.
-      let timer: NodeJS.Timeout | undefined;
-      const summary = await Promise.race([
-        inspectChatGptTab({ ...options, target }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`Tab did not answer within ${inspectTimeoutMs} ms.`)),
-            inspectTimeoutMs,
-          );
-        }),
-      ]).finally(() => clearTimeout(timer));
-      return summary;
-    } catch (error) {
-      return {
-        host,
-        port,
-        targetId: extractTargetId(target) ?? "",
-        title: normalizeTitle(target.title ?? ""),
-        url: normalizeUrl(target.url ?? ""),
-        currentModelLabel: "",
-        stopExists: false,
-        sendExists: false,
-        promptReady: false,
-        loginButtonExists: false,
-        authenticated: false,
-        assistantCount: 0,
-        lastAssistantText: "",
-        lastAssistantSnippet: "",
-        lastUserText: "",
-        lastUserSnippet: "",
-        focused: false,
-        visibilityState: "",
-        conversationId: extractConversationIdFromUrl(target.url ?? ""),
-        fingerprint: "",
-        state: "detached",
-        error: error instanceof Error ? error.message : String(error),
-        lastAssistantMarkdown: null,
-      };
-    }
+      try {
+        // A hung tab (for example a throttled background run) must not block the others.
+        let timer: NodeJS.Timeout | undefined;
+        const summary = await Promise.race([
+          inspectChatGptTab({ ...options, target }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Tab did not answer within ${inspectTimeoutMs} ms.`)),
+              inspectTimeoutMs,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
+        return summary;
+      } catch (error) {
+        return {
+          host,
+          port,
+          targetId: extractTargetId(target) ?? "",
+          title: normalizeTitle(target.title ?? ""),
+          url: normalizeUrl(target.url ?? ""),
+          currentModelLabel: "",
+          stopExists: false,
+          sendExists: false,
+          promptReady: false,
+          loginButtonExists: false,
+          authenticated: false,
+          assistantCount: 0,
+          lastAssistantText: "",
+          lastAssistantSnippet: "",
+          lastUserText: "",
+          lastUserSnippet: "",
+          focused: false,
+          visibilityState: "",
+          conversationId: extractConversationIdFromUrl(target.url ?? ""),
+          fingerprint: "",
+          state: "detached",
+          error: error instanceof Error ? error.message : String(error),
+          lastAssistantMarkdown: null,
+        };
+      }
     }),
   );
   return summaries.sort((left, right) => {

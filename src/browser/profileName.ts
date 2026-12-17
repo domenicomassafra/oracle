@@ -26,7 +26,7 @@ export async function ensureOracleProfileName(
   const isDefault = (value: unknown) =>
     typeof value !== "string" || CHROME_DEFAULT_NAMES.has(value.trim().toLowerCase());
   await patchJson(path.join(userDataDir, "Local State"), (state) => {
-    const entry = ((state.profile ??= {}).info_cache ??= {})[profileDirectory] ??= {};
+    const entry = (((state.profile ??= {}).info_cache ??= {})[profileDirectory] ??= {});
     if (!isDefault(entry.name) && entry.name !== name) return false;
     entry.name = name;
     entry.is_using_default_name = false;
