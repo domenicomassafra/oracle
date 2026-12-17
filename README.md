@@ -38,7 +38,7 @@ npx -y @steipete/oracle --help
 
 See the [installation guide](docs/install.md) for pnpm, updates, API keys, and storage paths.
 
-This fork adds Claude/Grok browser adapters, isolated account pools, and Gemini Veo video generation that are not in the upstream npm release. The fork itself is not published to npm; to install these additions, build from this checkout with `pnpm install`, `pnpm build`, then `npm install -g .`.
+This fork adds Claude/Grok browser adapters, isolated account pools, and Gemini Veo video generation that are not in the upstream npm release. The fork does not publish npm packages, GitHub releases, Pages, or Homebrew updates; old fork releases are historical. The upstream Homebrew and npm commands above install the upstream version. To install these fork additions, build from this checkout with `pnpm install`, `pnpm build`, then `npm install -g .`.
 
 ## Quick start
 
