@@ -19,6 +19,7 @@ import { delay } from "./utils.js";
 import { isWsl, resolveWslChromeLaunchRoute } from "./wslHost.js";
 import { BrowserCancellation } from "./cancellation.js";
 import { acquireBrowserConnection } from "./browserConnection.js";
+import { ensureOracleProfileName } from "./profileName.js";
 
 export async function launchChrome(
   config: ResolvedBrowserConfig,
@@ -36,6 +37,10 @@ export async function launchChrome(
     (await shouldUseNativeManualLoginKeychain(userDataDir, process.platform));
   const launchedProfileDirectory =
     usingCopiedProfile && config.chromeProfile ? config.chromeProfile : "Default";
+  if (config.manualLogin === true && !usingCopiedProfile) {
+    // The window of the agents' Chrome must say whose it is.
+    await ensureOracleProfileName(userDataDir, launchedProfileDirectory).catch(() => undefined);
+  }
   await prepareChromeWindowStateForHiddenLaunch({
     config,
     userDataDir,
