@@ -11,8 +11,12 @@ import {
 } from "../../src/browser/actions/assistantResponse.js";
 import type { ChromeClient } from "../../src/browser/types.js";
 
-const node = (tag: string, attrs: Record<string, string> = {}, children: FakeElement[] = [], text = "") =>
-  new FakeElement(tag, attrs, children, text);
+const node = (
+  tag: string,
+  attrs: Record<string, string> = {},
+  children: FakeElement[] = [],
+  text = "",
+) => new FakeElement(tag, attrs, children, text);
 
 // Stand-ins for the two dead pages seen on 16/12 (synthetic markup, same visible text).
 function page(text: string, buttons: string[] = []) {
@@ -28,7 +32,10 @@ function page(text: string, buttons: string[] = []) {
   }
   const assistant = node(
     "div",
-    { "data-content-search-unit-key": "hydrating:2:assistant", "data-chatgpt-search-message-ids": "m1 m1" },
+    {
+      "data-content-search-unit-key": "hydrating:2:assistant",
+      "data-chatgpt-search-message-ids": "m1 m1",
+    },
     kids,
   );
   const turn = node("div", { "data-turn-key": "t1" }, [assistant]);
@@ -57,7 +64,14 @@ function runtimeFor(document: FakeDocument) {
           "EventTarget",
           "MouseEvent",
           `return ${expression}`,
-        )(document, FakeElement, win, { pathname: "/", origin: "https://chatgpt.com" }, Target, Mouse),
+        )(
+          document,
+          FakeElement,
+          win,
+          { pathname: "/", origin: "https://chatgpt.com" },
+          Target,
+          Mouse,
+        ),
       },
     }),
   } as unknown as ChromeClient["Runtime"];
@@ -76,12 +90,16 @@ describe("message delivery timeout (Italian UI)", () => {
     const runtime = runtimeFor(document);
     expect(await readAssistantSnapshot(runtime)).toBeNull();
     expect(clicks).toEqual(["Riprova"]);
-    expect(await readAssistantSnapshot(runtime)).toMatchObject({ uiError: "temporary_unavailable" });
+    expect(await readAssistantSnapshot(runtime)).toMatchObject({
+      uiError: "temporary_unavailable",
+    });
     expect(clicks).toEqual(["Riprova"]);
   });
   test("a normal answer is left alone", async () => {
     const { document, clicks } = page("Ecco la risposta.", ["Riprova"]);
-    expect(await readAssistantSnapshot(runtimeFor(document))).toMatchObject({ text: "Ecco la risposta." });
+    expect(await readAssistantSnapshot(runtimeFor(document))).toMatchObject({
+      text: "Ecco la risposta.",
+    });
     expect(clicks).toEqual([]);
   });
 });
@@ -90,7 +108,9 @@ describe("dead turn watchdog", () => {
   test("recognizes the bare summary only", () => {
     for (const t of ["Elaborato per 6s", "Thought for 6s", "Elaborato per 1 min", "", "  "])
       expect(isBareThoughtSummaryText(t)).toBe(true);
-    expect(isBareThoughtSummaryText("Elaborato per 6s. Ecco la risposta completa al tuo quesito.")).toBe(false);
+    expect(
+      isBareThoughtSummaryText("Elaborato per 6s. Ecco la risposta completa al tuo quesito."),
+    ).toBe(false);
     expect(isBareThoughtSummaryText("Ecco la risposta.")).toBe(false);
   });
   test("is dead after 60 s without change, alive when the status changes or the Stop button shows", () => {
@@ -113,14 +133,21 @@ describe("waitForAssistantResponse on a turn with only the summary", () => {
   afterEach(() => vi.useRealTimers());
   function runtimeWith(textAt: (elapsed: number) => string, started: number) {
     return {
-      evaluate: vi.fn().mockImplementation(async (params: { expression?: string; awaitPromise?: boolean }) => {
-        const expression = String(params?.expression ?? "");
-        if (params?.awaitPromise && expression.includes("MutationObserver")) return new Promise(() => {});
-        const elapsed = Date.now() - started;
-        if (expression.includes("MIN_TURN_INDEX"))
-          return { result: { value: { text: textAt(elapsed), messageId: "m", turnId: "t", turnIndex: 2 } } };
-        return { result: { value: false } };
-      }),
+      evaluate: vi
+        .fn()
+        .mockImplementation(async (params: { expression?: string; awaitPromise?: boolean }) => {
+          const expression = String(params?.expression ?? "");
+          if (params?.awaitPromise && expression.includes("MutationObserver"))
+            return new Promise(() => {});
+          const elapsed = Date.now() - started;
+          if (expression.includes("MIN_TURN_INDEX"))
+            return {
+              result: {
+                value: { text: textAt(elapsed), messageId: "m", turnId: "t", turnIndex: 2 },
+              },
+            };
+          return { result: { value: false } };
+        }),
       terminateExecution: vi.fn().mockResolvedValue(undefined),
     } as unknown as ChromeClient["Runtime"];
   }

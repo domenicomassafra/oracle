@@ -144,9 +144,9 @@ try {
     env: {},
   });
   const implicitConfig = await buildBrowserConfig({ model: implicit.runOptions.model });
-  assert.equal(implicitConfig.thinkingTime, "pro");
+  assert.equal(implicitConfig.thinkingTime, "extended");
   await setHtml(
-    '<button id="picker" aria-label="Select ChatGPT model" aria-haspopup="menu">GPT-5.6 Sol</button><div role="menu" aria-labelledby="picker"><div data-model-picker-view="simple"><button role="menuitem" data-model-picker-view-toggle="true">Select model</button></div><div id="models" data-model-picker-view="models" style="display:none"><button role="menuitemradio" aria-checked="false">GPT-6</button><button role="menuitemradio" aria-checked="true">GPT-5.6 Sol</button></div></div>',
+    '<button id="picker" aria-label="Select ChatGPT model" aria-haspopup="menu">GPT-5.6 Sol</button><div role="menu" aria-labelledby="picker"><div data-model-picker-view="simple"><button role="menuitem" data-model-picker-view-toggle="true">Select model</button></div><div id="models" data-model-picker-view="models" style="display:none"><button role="menuitemradio" aria-checked="false">GPT-6.2</button><button role="menuitemradio" aria-checked="true">GPT-5.6 Sol</button></div></div>',
   );
   await evaluate(
     `document.querySelector('[data-model-picker-view-toggle]').onclick = () => { document.querySelector('#models').style.display = ''; }; document.querySelectorAll('[role="menuitemradio"]').forEach(button => button.onclick = () => { document.querySelectorAll('[role="menuitemradio"]').forEach(row => row.setAttribute('aria-checked', String(row === button))); document.querySelector('#picker').textContent = button.textContent; })`,
@@ -156,12 +156,12 @@ try {
     implicitConfig.desiredModel,
     logger,
   );
-  assert.equal(implicitSelection.resolvedLabel, "GPT-6");
+  assert.equal(implicitSelection.resolvedLabel, "GPT-6.2");
   assert.equal(
     await evaluate(
       `document.querySelector('[role="menuitemradio"][aria-checked="true"]').textContent`,
     ),
-    "GPT-6",
+    "GPT-6.2",
   );
 
   for (const corrupt of [null, "content", "blank-lines"]) {
