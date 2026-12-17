@@ -181,7 +181,11 @@ export function gemini4ButtonShowsTier(
   label: string | null | undefined,
   tier: Gemini4DomTier,
 ): boolean {
-  const words = (label ?? "").toLowerCase().split(/[^a-z0-9]+/);
+  // "NeonHigh" (spans without a space) must read as "Neon High".
+  const words = (label ?? "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
   return GEMINI4_TIERS.every((candidate) =>
     candidate === tier
       ? words.includes(candidate.toLowerCase())

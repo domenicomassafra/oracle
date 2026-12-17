@@ -374,6 +374,10 @@ describe("Gemini 4 mode picker selection", () => {
     expect(gemini4ButtonShowsTier("Open mode picker, currently Neon High", "Neon")).toBe(true);
     expect(gemini4ButtonShowsTier("Open mode picker, currently Neon", "Hydrogen")).toBe(false);
     expect(gemini4ButtonShowsTier(null, "Neon")).toBe(false);
+    // The button text can glue tier and level together when the page has no space between spans.
+    expect(gemini4ButtonShowsTier("NeonHigh", "Neon")).toBe(true);
+    expect(gemini4ButtonShowsTier("NeonHigh", "Hydrogen")).toBe(false);
+    expect(gemini4ButtonShowsTier("HydrogenNeon", "Neon")).toBe(false);
   });
 });
 
