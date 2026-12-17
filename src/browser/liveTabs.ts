@@ -509,14 +509,25 @@ export function classifyTabState(
 }
 
 export async function collectChatGptTabs(
-  options: LiveChromeEndpoint = {},
+  options: LiveChromeEndpoint & { inspectTimeoutMs?: number } = {},
 ): Promise<ChatGptTabSummary[]> {
+  const inspectTimeoutMs = options.inspectTimeoutMs ?? 15_000;
   const { host, port } = normalizeHostPort(options);
   const targets = await listChatGptTargets(options);
   const summaries: ChatGptTabSummary[] = [];
   for (const target of targets) {
     try {
-      const summary = await inspectChatGptTab({ ...options, target });
+      // A hung tab (for example a throttled background run) must not block the others.
+      let timer: NodeJS.Timeout | undefined;
+      const summary = await Promise.race([
+        inspectChatGptTab({ ...options, target }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Tab did not answer within ${inspectTimeoutMs} ms.`)),
+            inspectTimeoutMs,
+          );
+        }),
+      ]).finally(() => clearTimeout(timer));
       summaries.push(summary);
     } catch (error) {
       summaries.push({

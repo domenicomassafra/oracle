@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.5 - 2026-12-17
+
+- Gemini apps: a turn holding only the tool consent card ("Consenti a Gemini di usare ...?") is never saved as the answer; Oracle keeps waiting for the next card or the real reply, clicks "Allow once" again if Gemini reuses the same buttons, and fails with a clear error after 20 polls of card only. Fixes the run that ended after 1-2 consents with the card text as the result.
+- Browser: `oracle session <id> --harvest` / `status --browser-tabs` give each tab 15 s to answer (`Tab did not answer within …`) instead of hanging forever on one stuck tab (reproduced on the MiniPC: no output after 100 s).
+- Gemini browser: the run's own tab is closed when the run ends, also on success (the shared Chrome stays; `--browser-keep-browser` keeps the tab).
+
 ## 0.27.4 - 2026-12-17
 
 - Browser: wait for the Send button instead of pressing Enter while ChatGPT is thinking; recognize new prompts in reused exchange containers and preserve the last confirmed identity during follow-up submission.

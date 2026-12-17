@@ -237,7 +237,6 @@ async function runGeminiThinkingViaBrowser(
     purpose,
     log,
   });
-  let succeeded = false;
   try {
     const client = session.client;
     const { Runtime, Page, Input } = client;
@@ -311,7 +310,6 @@ async function runGeminiThinkingViaBrowser(
     log?.(`[gemini-web] Thinking response received (${domResult.text.length} chars).`);
     const appApprovals = Number(state.appConsentApprovals ?? 0);
     if (target.kind !== "gemini-4") {
-      succeeded = true;
       return { ...domResult, appApprovals };
     }
     let gemini4PostCheck: GeminiDomRunResult["gemini4PostCheck"];
@@ -325,7 +323,6 @@ async function runGeminiThinkingViaBrowser(
         `[gemini-web] After the answer the mode picker reads "${gemini4PostCheck.buttonLabel ?? "(unreadable)"}", not Gemini 4 ${target.tier}.`,
       );
     }
-    succeeded = true;
     return {
       ...domResult,
       gemini4Selection: state.gemini4Result as Gemini4DomSelectionResult | undefined,
@@ -333,7 +330,8 @@ async function runGeminiThinkingViaBrowser(
       appApprovals,
     };
   } finally {
-    await session.close({ discardTab: !succeeded });
+    // The tab is Oracle's own: close it at the end of every run (explicit --browser-keep-browser keeps it).
+    await session.close({ discardTab: true });
   }
 }
 

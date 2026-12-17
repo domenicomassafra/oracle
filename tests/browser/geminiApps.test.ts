@@ -128,8 +128,12 @@ describe("Gemini app mentions", () => {
   });
 });
 
-function consentPage(rounds: number) {
+function consentPage(
+  rounds: number,
+  opts: { gapPolls?: number; reuseButtons?: boolean; stuck?: boolean } = {},
+) {
   let remaining = rounds;
+  let gap = 0;
   let buttons: FakeNode[] = [];
   const clicks: string[] = [];
   const turn = {
@@ -147,12 +151,22 @@ function consentPage(rounds: number) {
           : null,
   };
   const showConsent = () => {
+    if (opts.reuseButtons && reused) {
+      buttons = reused;
+      return;
+    }
     buttons = ["Non consentire", "Consenti una volta", "Consenti sempre"].map(
       (label) =>
         new FakeNode(label, () => {
           clicks.push(label);
           remaining -= 1;
-          if (remaining > 0) showConsent();
+          if (opts.stuck) {
+            buttons = [];
+            remaining = Number.POSITIVE_INFINITY;
+          } else if (remaining > 0 && opts.gapPolls) {
+            buttons = [];
+            gap = opts.gapPolls;
+          } else if (remaining > 0) showConsent();
           else {
             buttons = [];
             turn.content = "final answer";
@@ -160,7 +174,9 @@ function consentPage(rounds: number) {
         }),
     );
   };
+  let reused: FakeNode[] | undefined;
   showConsent();
+  reused = buttons;
   const document = {
     querySelectorAll: (selector: string) => (selector.includes("model-response") ? [turn] : []),
   };
@@ -168,7 +184,9 @@ function consentPage(rounds: number) {
     clicks,
     ctx: (consent?: "never" | "once") => ({
       prompt: "p",
-      delay: async () => {},
+      delay: async () => {
+        if (gap > 0 && --gap === 0) showConsent();
+      },
       state: { appConsent: consent, timeoutMs: 600_000 } as Record<string, unknown>,
       evaluate: async <T>(expression: string) => run<T>(document, expression),
     }),
@@ -193,6 +211,31 @@ describe("Gemini app tool consent", () => {
     });
     expect(page.clicks).toEqual(["Consenti una volta", "Consenti una volta"]);
     expect(ctx.state.appConsentApprovals).toBe(2);
+  });
+
+  it("keeps waiting while only the consent card text is on the page between two requests", async () => {
+    const page = consentPage(3, { gapPolls: 2 });
+    const ctx = page.ctx("once");
+    await expect(geminiThinkingDomProvider.waitForResponse(ctx)).resolves.toEqual({
+      text: "final answer",
+    });
+    expect(page.clicks).toEqual(["Consenti una volta", "Consenti una volta", "Consenti una volta"]);
+  });
+
+  it("clicks again when Gemini reuses the already-clicked buttons for the next request", async () => {
+    const page = consentPage(3, { reuseButtons: true });
+    const ctx = page.ctx("once");
+    await expect(geminiThinkingDomProvider.waitForResponse(ctx)).resolves.toEqual({
+      text: "final answer",
+    });
+    expect(page.clicks.length).toBe(3);
+  });
+
+  it("fails with a clear error instead of saving the consent card as the answer", async () => {
+    const page = consentPage(1, { stuck: true });
+    await expect(geminiThinkingDomProvider.waitForResponse(page.ctx("once"))).rejects.toThrow(
+      /only a tool consent card/,
+    );
   });
 
   it("stops without clicking when consent is never", async () => {

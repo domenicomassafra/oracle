@@ -5,6 +5,7 @@ const cdp = vi.hoisted(() =>
 );
 vi.mock("chrome-remote-interface", () => ({ default: cdp }));
 let inspectChatGptTab: (typeof import("../../src/browser/liveTabs.js"))["inspectChatGptTab"];
+let collectChatGptTabs: (typeof import("../../src/browser/liveTabs.js"))["collectChatGptTabs"];
 let listChatGptTargets: (typeof import("../../src/browser/liveTabs.js"))["listChatGptTargets"];
 let openChatGptTarget: (typeof import("../../src/browser/liveTabs.js"))["openChatGptTarget"];
 
@@ -49,7 +50,7 @@ describe("live tab transport", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.resetModules();
-    ({ inspectChatGptTab, listChatGptTargets, openChatGptTarget } =
+    ({ inspectChatGptTab, collectChatGptTabs, listChatGptTargets, openChatGptTarget } =
       await import("../../src/browser/liveTabs.js"));
   });
 
@@ -158,6 +159,29 @@ describe("live tab transport", () => {
     expect(browser.Target.detachFromTarget).toHaveBeenCalledWith({ sessionId: "session" });
     expect(browser.Target.detachFromTarget).toHaveBeenCalledOnce();
     expect(browser.Target.closeTarget).not.toHaveBeenCalled();
+  });
+
+  test("a tab that never answers cannot block listing the others", async () => {
+    cdp.List.mockRejectedValue(new Error());
+    const browser = browserClient();
+    browser.Target.getTargets.mockResolvedValue({
+      targetInfos: ["hung", "ok"].map((targetId) => ({
+        targetId,
+        type: "page",
+        title: targetId,
+        url: `https://chatgpt.com/c/${targetId}`,
+      })),
+    });
+    browser.Runtime.evaluate
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue({ result: { value: { title: "ok" } } });
+    cdp.mockResolvedValue(browser);
+    const tabs = await collectChatGptTabs({ ...endpoint, inspectTimeoutMs: 50 });
+    expect(tabs.map((tab) => [tab.targetId, tab.state])).toEqual(
+      expect.arrayContaining([["hung", "detached"]]),
+    );
+    expect(tabs).toHaveLength(2);
+    expect(tabs.find((tab) => tab.targetId === "hung")?.error).toMatch(/did not answer within/);
   });
 
   test("closes failed inspections and preserves HTTP target connections", async () => {

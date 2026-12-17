@@ -23,7 +23,7 @@ export interface GeminiBrowserSession {
   port: number;
   client: ChromeClient;
   targetId?: string;
-  /** discardTab: close Oracle's own tab even when the browser is kept by default (failed runs). */
+  /** discardTab: close Oracle's own tab even when the browser is kept by default (every finished run). */
   close: (options?: { discardTab?: boolean }) => Promise<void>;
 }
 

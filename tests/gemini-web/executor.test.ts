@@ -733,6 +733,21 @@ describe("gemini-web executor", () => {
     expect(client.Input.insertText).toHaveBeenCalledWith({ text: "hello gemini" });
   });
 
+  it.each([
+    ["closes the finished tab when the browser is kept by default", {}, true],
+    ["keeps the finished tab with explicit --browser-keep-browser", { keepBrowser: true }, false],
+  ] as const)("%s", async (_name, config, expectClosed) => {
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await createGeminiWebExecutor({ browserMode: "dom" })({
+      prompt: "hello gemini",
+      model: "gemini-3.1-pro",
+      attachments: [],
+      config,
+    });
+    if (expectClosed) expect(closeTab).toHaveBeenCalledWith(expect.anything(), "target-1", expect.anything());
+    else expect(closeTab).not.toHaveBeenCalled();
+  });
+
   it("fails clearly when the CDP Input domain is missing", async () => {
     connectWithNewTab.mockResolvedValueOnce({
       targetId: "no-input",
@@ -802,7 +817,7 @@ describe("gemini-web executor", () => {
     );
   });
 
-  it("keeps the launched browser alive when Deep Think uses the keep-browser default", async () => {
+  it("keeps the launched browser process alive (tab closed) when Deep Think uses the keep-browser default", async () => {
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
     const exec = createGeminiWebExecutor({});
     await exec({
@@ -812,7 +827,7 @@ describe("gemini-web executor", () => {
       log: () => {},
     });
 
-    expect(closeTab).not.toHaveBeenCalled();
+    expect(closeTab).toHaveBeenCalled();
     expect(killChrome).not.toHaveBeenCalled();
   });
 });

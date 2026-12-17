@@ -153,9 +153,9 @@ describe("openGeminiBrowserSession", () => {
   );
 
   it.each([
-    ["closes the owned tab of a failed run when the browser is kept by default", {}, true],
+    ["closes the owned tab of a finished run when the browser is kept by default", {}, true],
     [
-      "keeps the tab of a failed run with explicit --browser-keep-browser",
+      "keeps the tab of a finished run with explicit --browser-keep-browser",
       { keepBrowser: true },
       false,
     ],

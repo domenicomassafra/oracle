@@ -638,6 +638,9 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
   const responseDeadline = Date.now() + responseTimeoutMs;
   let lastLog = 0;
   let responseText = "";
+  let cardOnlyPolls = 0;
+  let consecutiveClicks = 0;
+  let sinceClick = 0;
 
   while (Date.now() < responseDeadline) {
     const payload = await ctx.evaluate<string>(
@@ -647,11 +650,21 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
         const lastTurn = turns[turns.length - 1];
         // A tool consent card can sit in an otherwise "complete" turn: it is never the answer.
         const allowOnce = Array.from(lastTurn.querySelectorAll('button')).filter((button) =>
-          ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((button.textContent || '').trim().toLowerCase()) &&
-          !button.hasAttribute('data-oracle-consented'));
+          ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((button.textContent || '').trim().toLowerCase()));
+        const question = (lastTurn.textContent || '').match(/(consenti a gemini di usare|allow gemini to use)[^?]*\\?/i);
         if (allowOnce.length > 0) {
-          const question = (lastTurn.textContent || '').match(/(consenti a gemini di usare|allow gemini to use)[^?]*\\?/i);
-          return JSON.stringify({ status: 'consent', question: question ? question[0] : null });
+          return JSON.stringify({
+            status: 'consent',
+            question: question ? question[0] : null,
+            fresh: allowOnce.some((button) => !button.hasAttribute('data-oracle-consented')),
+          });
+        }
+        // Between two consent cards the turn can hold only the card text: never an answer.
+        if (question) {
+          const rest = (lastTurn.querySelector(${responseTextSel})?.textContent || lastTurn.textContent || '')
+            .replace(question[0], '')
+            .replace(/non consentire|consenti una volta|consenti sempre|don't allow|allow once|always allow|[\\s/]/gi, '');
+          if (rest.length === 0) return JSON.stringify({ status: 'consent-card', question: question[0] });
         }
         const footer = lastTurn.querySelector(${responseCompleteSel});
         const content = lastTurn.querySelector(${responseTextSel});
@@ -672,7 +685,7 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
       })()`,
     );
 
-    let parsed: { status?: string; text?: string; question?: string | null } = {};
+    let parsed: { status?: string; text?: string; question?: string | null; fresh?: boolean } = {};
     try {
       parsed = JSON.parse(payload ?? "{}") as typeof parsed;
     } catch {
@@ -680,10 +693,33 @@ async function waitForResponse(ctx: ProviderDomFlowContext): Promise<{ text: str
     }
     // Outside the parse guard: a refused consent must stop the run.
     if (parsed.status === "consent") {
-      await handleAppConsent(ctx, parsed.question ?? null, responseTurnSel);
+      cardOnlyPolls = 0;
+      sinceClick += 1;
+      // A fresh card is approved at once; the same clicked card gets one retry after 3 polls.
+      if (parsed.fresh || sinceClick > 3) {
+        if (++consecutiveClicks > 12) {
+          throw new Error(
+            `Gemini app tool consent did not clear after ${consecutiveClicks - 1} "Allow once" clicks.`,
+          );
+        }
+        await handleAppConsent(ctx, parsed.question ?? null, responseTurnSel);
+        sinceClick = 0;
+      }
       await ctx.delay(1_500);
       continue;
     }
+    if (parsed.status === "consent-card") {
+      // Wait for the next card or the real answer; never save the card as the answer.
+      if (++cardOnlyPolls > 20) {
+        throw new Error(
+          `Gemini returned only a tool consent card ("${parsed.question ?? "tool call"}") with no usable "Allow once" button.`,
+        );
+      }
+      await ctx.delay(1_500);
+      continue;
+    }
+    consecutiveClicks = 0;
+    cardOnlyPolls = 0;
     {
       if (parsed.status === "done" && typeof parsed.text === "string" && parsed.text.length > 0) {
         responseText = parsed.text;
@@ -726,9 +762,9 @@ async function handleAppConsent(
       const turns = document.querySelectorAll(${responseTurnSel});
       const lastTurn = turns[turns.length - 1];
       if (!lastTurn) return 'no-turn';
-      const button = Array.from(lastTurn.querySelectorAll('button')).find((candidate) =>
-        ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((candidate.textContent || '').trim().toLowerCase()) &&
-        !candidate.hasAttribute('data-oracle-consented'));
+      const onceButtons = Array.from(lastTurn.querySelectorAll('button')).filter((candidate) =>
+        ${JSON.stringify(APP_CONSENT_ALLOW_ONCE)}.includes((candidate.textContent || '').trim().toLowerCase()));
+      const button = onceButtons.find((candidate) => !candidate.hasAttribute('data-oracle-consented')) || onceButtons[0];
       if (!(button instanceof HTMLElement)) return 'not-found';
       button.setAttribute('data-oracle-consented', 'true');
       button.click();
