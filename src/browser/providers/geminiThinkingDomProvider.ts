@@ -473,9 +473,15 @@ async function typePromptWithApps(
       throw new Error(`Failed to type Gemini prompt (status=${focused ?? "unknown"}).`);
     }
     // The mention menu reacts to key events only, not to Input.insertText. Keep the name's case.
-    await typeKeys(`@${app.split(/\s+/)[0]}`);
+    const mention = `@${app.split(/\s+/)[0]}`;
+    const before = (await ctx.evaluate<string | null>(editorText)) ?? "";
+    await typeKeys(mention);
     const pickExpression = `(() => {
       const normalize = (value) => (value || '').replace(/[\\uFEFF\\s]+/g, ' ').trim().toLowerCase();
+      const editor = document.querySelector(${inputSelector});
+      if (!editor || normalize(editor.textContent) !== normalize(${JSON.stringify(before + mention)})) {
+        return JSON.stringify({ status: 'editor-changed' });
+      }
       // Closed menus (e.g. "Upload & tools") keep their rows in the DOM: count only rows really shown.
       const isShown = (item) => {
         if (!(item instanceof HTMLElement) || item.getClientRects().length === 0) return false;
@@ -499,7 +505,6 @@ async function typePromptWithApps(
         matches[0].click();
         return JSON.stringify({ status: 'clicked' });
       }
-      const editor = document.querySelector(${inputSelector});
       return JSON.stringify({
         status: matches.length > 1 ? 'ambiguous' : 'missing',
         offered: items.map((item) => labels(item)[0]).slice(0, 10),
@@ -509,7 +514,7 @@ async function typePromptWithApps(
     const raw = await pollEvaluate<string>(
       ctx,
       pickExpression,
-      (value) => typeof value === "string" && value.includes('"clicked"'),
+      (value) => typeof value === "string" && (value.includes('"clicked"') || value.includes('"editor-changed"')),
       APP_MENU_TIMEOUT_MS,
     );
     const picked = JSON.parse(raw ?? "{}") as {
@@ -517,6 +522,9 @@ async function typePromptWithApps(
       offered?: string[];
       editor?: string;
     };
+    if (picked.status === "editor-changed") {
+      throw new Error("Gemini prompt changed while typing the app mention; another input may have interfered. Not sending.");
+    }
     if (picked.status !== "clicked") {
       throw new Error(
         `Gemini app menu does not offer exactly "${app}" (${picked.status ?? "missing"} after ${APP_MENU_TIMEOUT_MS / 1000} s; visible: ${picked.offered?.join(", ") || "none"}; editor: "${picked.editor ?? ""}"); not sending.`,

@@ -21,7 +21,7 @@ import {
   readThinkingActivity,
   readThinkingStatusFingerprint,
 } from "./thinkingStatus.js";
-import { delay } from "../utils.js";
+import { delay, withTimeout } from "../utils.js";
 import {
   logDomFailure,
   logConversationSnapshot,
@@ -344,6 +344,21 @@ export async function waitForAssistantResponse(
   html?: string;
   meta: { turnId?: string | null; messageId?: string | null };
 }> {
+  // The in-page observer can legitimately wait for the full model budget, but a
+  // short DOM probe must return even while the model is thinking.
+  const original = Runtime;
+  Runtime = new Proxy(original, {
+    get(target, key) {
+      if (key === "evaluate") return (params: Parameters<ChromeClient["Runtime"]["evaluate"]>[0]) => {
+        const evaluation = original.evaluate(params);
+        return params?.awaitPromise ? evaluation : withTimeout(evaluation, 10_000, "CDP Runtime.evaluate did not respond");
+      };
+      if (key === "terminateExecution" && typeof original.terminateExecution === "function") {
+        return () => withTimeout(original.terminateExecution!(), 2_000, "CDP termination did not respond");
+      }
+      return Reflect.get(target, key);
+    },
+  });
   const start = Date.now();
   logger("Waiting for ChatGPT response");
   // Learned: two paths are needed:

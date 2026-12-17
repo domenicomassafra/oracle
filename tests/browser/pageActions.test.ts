@@ -2150,6 +2150,24 @@ describe("ensureLoggedIn", () => {
 });
 
 describe("waitForAssistantResponse", () => {
+  test("rejects a silent CDP renderer without waiting for the full model timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const evaluate = vi.fn().mockImplementation(() => new Promise(() => {}));
+      const terminateExecution = vi.fn().mockImplementation(() => new Promise(() => {}));
+      let outcome = "pending";
+      void waitForAssistantResponse(
+        { evaluate, terminateExecution } as unknown as ChromeClient["Runtime"],
+        1_800_000,
+        logger,
+      ).then(() => { outcome = "resolved"; }, (error: Error) => { outcome = error.message; });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(outcome).toMatch(/CDP.*not respond/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("stops the observer promptly on a connection banner without an assistant turn", async () => {
     const evaluate = vi.fn().mockImplementation(({ expression }) => {
       if (expression.includes("const warningPattern")) {

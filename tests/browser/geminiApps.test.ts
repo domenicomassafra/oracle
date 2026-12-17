@@ -110,6 +110,17 @@ describe("Gemini app mentions", () => {
     );
   });
 
+  it("refuses an interfered mention before clicking a suggestion", async () => {
+    const { ctx, editor, items } = appPage(["Computer MCP"]);
+    const typeKeys = ctx.typeKeys;
+    ctx.typeKeys = vi.fn(async (text: string) => {
+      await typeKeys(text);
+      editor.textContent += "unexpected";
+    });
+    await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow("Gemini prompt changed");
+    expect(items[0]?.clicked).toBe(0);
+  });
+
   it("refuses when the menu does not offer exactly the app name", async () => {
     const { ctx, items, inserted } = appPage(["Computer MCP Beta"]);
     await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow(
