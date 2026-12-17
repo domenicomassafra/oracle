@@ -511,11 +511,11 @@ export function classifyTabState(
 export async function collectChatGptTabs(
   options: LiveChromeEndpoint & { inspectTimeoutMs?: number } = {},
 ): Promise<ChatGptTabSummary[]> {
-  const inspectTimeoutMs = options.inspectTimeoutMs ?? 15_000;
+  const inspectTimeoutMs = options.inspectTimeoutMs ?? 8_000;
   const { host, port } = normalizeHostPort(options);
   const targets = await listChatGptTargets(options);
-  const summaries: ChatGptTabSummary[] = [];
-  for (const target of targets) {
+  const summaries: ChatGptTabSummary[] = await Promise.all(
+    targets.map(async (target): Promise<ChatGptTabSummary> => {
     try {
       // A hung tab (for example a throttled background run) must not block the others.
       let timer: NodeJS.Timeout | undefined;
@@ -528,9 +528,9 @@ export async function collectChatGptTabs(
           );
         }),
       ]).finally(() => clearTimeout(timer));
-      summaries.push(summary);
+      return summary;
     } catch (error) {
-      summaries.push({
+      return {
         host,
         port,
         targetId: extractTargetId(target) ?? "",
@@ -554,9 +554,10 @@ export async function collectChatGptTabs(
         state: "detached",
         error: error instanceof Error ? error.message : String(error),
         lastAssistantMarkdown: null,
-      });
+      };
     }
-  }
+    }),
+  );
   return summaries.sort((left, right) => {
     const leftScore = (left.focused ? 100 : 0) + (isChatGptConversationUrl(left.url) ? 10 : 0);
     const rightScore = (right.focused ? 100 : 0) + (isChatGptConversationUrl(right.url) ? 10 : 0);
