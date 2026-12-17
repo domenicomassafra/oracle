@@ -217,6 +217,27 @@ describe("handleSessionCommand", () => {
     expect(deps.liveTailSessionBrowserOutput).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["finishes", false],
+    ["fails", true],
+  ])("a harvest that %s still ends the process even if a hung tab socket stays open", async (_name, fails) => {
+    vi.useFakeTimers();
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    const command = createCommandWithOptions({
+      hours: 24,
+      limit: 10,
+      all: false,
+      harvest: true,
+    } as StatusOptions);
+    const deps = createDeps();
+    if (fails) vi.mocked(deps.harvestSessionBrowserOutput).mockRejectedValue(new Error("boom"));
+    await handleSessionCommand("abc", command, deps).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(exitSpy).toHaveBeenCalled();
+    vi.useRealTimers();
+    exitSpy.mockRestore();
+  });
+
   test("tails browser output when requested", async () => {
     const command = createCommandWithOptions({
       hours: 24,

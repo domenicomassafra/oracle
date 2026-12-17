@@ -176,12 +176,20 @@ export async function handleSessionCommand(
     }
     // Commander sets `recover: false` when --no-recover is passed; default is `true`.
     const recoverIfMissing = sessionOptions.recover !== false;
+    // One-shot: a tab socket that never answered must not keep the process alive after we are done.
+    const exitSoon = (): void => {
+      setTimeout(() => process.exit(process.exitCode ?? 0), 3_000).unref();
+    };
     if (harvestRequested) {
-      await deps.harvestSessionBrowserOutput(sessionId, {
-        writeOutputPath,
-        browserTabRef,
-        recoverIfMissing,
-      });
+      try {
+        await deps.harvestSessionBrowserOutput(sessionId, {
+          writeOutputPath,
+          browserTabRef,
+          recoverIfMissing,
+        });
+      } finally {
+        exitSoon();
+      }
       return;
     }
     await deps.liveTailSessionBrowserOutput(sessionId, {
