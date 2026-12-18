@@ -163,10 +163,13 @@ interface FakePickerOptions {
   staleButtonLabel?: boolean;
   closeOnTierClick?: boolean;
   buttonAppearsAfter?: number;
+  wrappedPicker?: boolean;
+  staleButtonLevel?: boolean;
 }
 
 class PickerElement {
   clicked = 0;
+  children: Record<string, PickerElement> = {};
   constructor(
     public textContent: string,
     private readonly attrs: () => Record<string, string | null>,
@@ -185,6 +188,9 @@ class PickerElement {
   querySelectorAll() {
     return [];
   }
+  querySelector(selector: string) {
+    return this.children[selector] ?? null;
+  }
   click() {
     this.clicked++;
     this.onClick();
@@ -199,6 +205,12 @@ function createFakePicker(options: FakePickerOptions = {}) {
     page.menuOpen = false;
     page.levelsOpen = false;
   };
+  const toggleMenu = () => {
+    page.menuOpen = !page.menuOpen;
+    page.levelsOpen = false;
+  };
+  const label = () =>
+    `Open mode picker, currently ${page.tier} ${options.staleButtonLevel ? "Medium" : page.level === "high" ? "High" : "Medium"}`;
   const button = new PickerElement(
     "",
     () => ({
@@ -207,11 +219,15 @@ function createFakePicker(options: FakePickerOptions = {}) {
         : `Open mode picker, currently ${page.tier}${page.level === "high" ? " High" : ""}`,
       "aria-expanded": page.menuOpen ? "true" : "false",
     }),
-    () => {
-      page.menuOpen = !page.menuOpen;
-      page.levelsOpen = false;
-    },
+    toggleMenu,
   );
+  const wrappedButton = new PickerElement("NeonHigh", () => ({}));
+  wrappedButton.children[":scope > button"] = new PickerElement(
+    "",
+    () => ({ "aria-label": label() }),
+    toggleMenu,
+  );
+  const menu = new PickerElement("", () => ({ "data-visible": String(page.menuOpen) }));
   const tierRow = (text: string, tier: string, modeId: string) =>
     new PickerElement(
       text,
@@ -260,15 +276,24 @@ function createFakePicker(options: FakePickerOptions = {}) {
   );
   const editor = new PickerElement("", () => ({}));
   const document = {
-    body: { innerText: "", dispatchEvent: () => closeAll() },
+    body: {
+      innerText: "",
+      dispatchEvent: () => {
+        if (!options.wrappedPicker) closeAll();
+      },
+    },
     activeElement: null,
     querySelector: (selector: string) =>
       selector.includes("ql-editor") ? editor : selector.includes("send-button") ? button : null,
     querySelectorAll: (selector: string) => {
       if (selector.includes("bard-mode-menu-button")) {
         buttonLookups++;
-        return buttonLookups > (options.buttonAppearsAfter ?? 0) ? [button] : [];
+        return buttonLookups > (options.buttonAppearsAfter ?? 0)
+          ? [options.wrappedPicker ? wrappedButton : button]
+          : [];
       }
+      if (selector.includes("gem-mode-menu"))
+        return options.wrappedPicker && page.menuOpen ? [menu] : [];
       if (selector.includes('[role="menuitemradio"]')) return [...tiers, ...levels];
       if (selector.includes('[role="menuitem"]')) return [submenu];
       return [];
@@ -303,6 +328,32 @@ function createFakePicker(options: FakePickerOptions = {}) {
 }
 
 describe("Gemini 4 mode picker selection", () => {
+  it("uses the nested button and overlay state to verify Neon High in the new picker", async () => {
+    const picker = createFakePicker({ wrappedPicker: true });
+    const ctx = picker.ctx("Neon", "high");
+    await geminiThinkingDomProvider.selectMode!(ctx);
+    expect(picker.page).toMatchObject({ tier: "Neon", level: "high", menuOpen: false });
+    expect(ctx.state.gemini4Result).toMatchObject({
+      buttonLabel: "Open mode picker, currently Neon High",
+      levelStatus: "switched",
+      verified: true,
+    });
+    const next = picker.ctx("Neon", "high");
+    await geminiThinkingDomProvider.selectMode!(next);
+    expect(next.state.gemini4Result).toMatchObject({ levelStatus: "already-selected" });
+    expect(picker.page.menuOpen).toBe(false);
+  });
+
+  it("does not send if the new picker still displays Neon Medium", async () => {
+    const picker = createFakePicker({ wrappedPicker: true, staleButtonLevel: true });
+    const ctx = picker.ctx("Neon", "high");
+    await expect(runProviderSubmissionFlow(geminiThinkingDomProvider, ctx)).rejects.toThrow(
+      'reads "Open mode picker, currently Neon Medium"',
+    );
+    expect(ctx.state.gemini4Result).toBeUndefined();
+    expect(picker.expressions.some((expression) => expression.includes("send-button"))).toBe(false);
+  });
+
   it("selects the tier and thinking level and records the verified selection", async () => {
     const picker = createFakePicker();
     const ctx = picker.ctx("Hydrogen", "high");

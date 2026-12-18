@@ -8,6 +8,7 @@
 - Browser: `oracle session <id> --harvest` / `status --browser-tabs` give each tab 8 s (all tabs checked in parallel); the one-shot harvest process exits 3 s after it finishes or fails even if a stuck tab socket stays open to answer (`Tab did not answer within …`) instead of hanging forever on one stuck tab (reproduced on the MiniPC: no output after 100 s).
 - Browser: the manual-login Chrome profile is named "Oracle (agenti)" at launch (unless a name was chosen), so its window is recognizable.
 - Gemini 4: a mode-picker label with tier and level glued together ("NeonHigh") is read as "Neon High"; it made every Neon run stop with "mode picker reads NeonHigh, not Gemini 4 Neon; not sending".
+- Gemini 4: use the redesigned picker's inner button and visible menu to select and verify the mode. If the picker label shows a different thinking level, stop before typing the prompt.
 - Gemini browser: the run's own tab is closed when the run ends, also on success (the shared Chrome stays; `--browser-keep-browser` keeps the tab).
 
 ## 0.27.4 - 2026-12-17

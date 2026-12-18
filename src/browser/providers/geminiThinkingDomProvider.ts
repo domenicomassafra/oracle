@@ -39,6 +39,7 @@ export const GEMINI_THINKING_SELECTORS = {
   sendButton: ["button.send-button", 'button[aria-label="Send message"]'],
   toolsButton: ["button.toolbox-drawer-button", 'button[aria-label="Tools"]'],
   modeButton: ['[data-test-id="bard-mode-menu-button"]'],
+  modeMenu: ['[data-test-id="gem-mode-menu"][data-visible="true"]'],
   modeOption: ['[role="menuitemradio"]'],
   modeSubmenu: ['[role="menuitem"]'],
   toolsMenuItem: ['[role="menuitemcheckbox"]', ".toolbox-drawer-item-list-button"],
@@ -169,6 +170,7 @@ function gemini4PageHelpers(tier: Gemini4DomTier, level: Gemini4DomThinkingLevel
     const matchesLevel = (item) => optionSignals(item).some(value => ${JSON.stringify(GEMINI4_LEVEL_TERMS[level])}.includes(words(value)[0]));
     const isUnavailable = (item) => item.hasAttribute('disabled') || item.getAttribute('aria-disabled') === 'true' ||
       (item.getAttribute('data-mode-id') || '').toLowerCase().includes('upsell');
+    const clickItem = (item) => (item.querySelector(':scope > gem-menu-item-content') ?? item).click();
     const modeButtons = () => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeButton)})).filter(isVisible);
     const options = (matcher) => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeOption)})).filter(item => isVisible(item) && matcher(item));
     const levelSubmenus = () => Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeSubmenu)})).filter(item =>
@@ -176,16 +178,21 @@ function gemini4PageHelpers(tier: Gemini4DomTier, level: Gemini4DomThinkingLevel
         ${JSON.stringify(THINKING_LEVEL_SUBMENU_TERMS)}.some(term => words(item.textContent).join(' ').startsWith(term))));`;
 }
 
+function gemini4ButtonWords(label: string | null | undefined): string[] {
+  // "NeonHigh" (spans without a space) must read as "Neon High".
+  return (label ?? "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9à-ù]+/)
+    .filter(Boolean);
+}
+
 /** True when the picker button names exactly this tier (a trailing level word is tolerated). */
 export function gemini4ButtonShowsTier(
   label: string | null | undefined,
   tier: Gemini4DomTier,
 ): boolean {
-  // "NeonHigh" (spans without a space) must read as "Neon High".
-  const words = (label ?? "")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/);
+  const words = gemini4ButtonWords(label);
   return GEMINI4_TIERS.every((candidate) =>
     candidate === tier
       ? words.includes(candidate.toLowerCase())
@@ -199,7 +206,9 @@ async function readGemini4ButtonLabel(ctx: ProviderDomFlowContext): Promise<stri
       const buttons = Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeButton)}))
         .filter(item => item instanceof HTMLElement && item.getClientRects().length > 0);
       if (buttons.length !== 1) return null;
-      return buttons[0].getAttribute('aria-label') || buttons[0].textContent || null;
+      const button = buttons[0];
+      return button.querySelector(':scope > button')?.getAttribute('aria-label') ||
+        button.getAttribute('aria-label') || button.textContent || null;
     })()`,
   );
   return typeof label === "string" ? label : null;
@@ -237,37 +246,40 @@ async function selectGemini4Mode(
     }
     return result;
   };
-  const openPicker = async () => {
+  const setPickerOpen = async (wantOpen: boolean) => {
+    let clicked = false;
     const result = await poll(
-      () =>
-        run(`const buttons = modeButtons();
+      async () => {
+        const status = await run(`const buttons = modeButtons();
           if (buttons.length !== 1) return 'not-found-or-ambiguous';
-          if (buttons[0].getAttribute('aria-expanded') !== 'true') buttons[0].click();
-          return 'open';`),
-      (value) => value === "open",
-      readTimeouts(ctx).uiTimeoutMs,
+          const button = buttons[0].querySelector(':scope > button') ?? buttons[0];
+          const menus = Array.from(document.querySelectorAll(${asSelectorLiteral(GEMINI_THINKING_SELECTORS.modeMenu)})).filter(isVisible);
+          if (menus.length > 1) return 'not-found-or-ambiguous';
+          const expanded = menus.length === 1 || button.getAttribute('aria-expanded') === 'true';
+          if (expanded === ${wantOpen}) return 'ready';
+          if (!${clicked}) button.click();
+          return 'clicked';`);
+        clicked ||= status === "clicked";
+        return status;
+      },
+      (value) => value === "ready",
+      wantOpen ? readTimeouts(ctx).uiTimeoutMs : GEMINI4_MENU_TIMEOUT_MS,
     );
-    if (result !== "open") {
-      throw new Error("Unable to open the Gemini mode picker (bard-mode-menu-button not found).");
+    if (result !== "ready") {
+      throw new Error(
+        wantOpen
+          ? "Unable to open the Gemini mode picker (bard-mode-menu-button not found or menu did not open)."
+          : "Unable to close the Gemini mode picker; not sending.",
+      );
     }
   };
-  const closePicker = async () => {
-    await ctx.evaluate<string>(
-      `(() => {
-        for (let i = 0; i < 2; i++) {
-          const target = document.activeElement || document.body;
-          target?.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
-        }
-        return 'closed';
-      })()`,
-    );
-    await ctx.delay(800);
-  };
+  const openPicker = () => setPickerOpen(true);
+  const closePicker = () => setPickerOpen(false);
   const openLevelSubmenu = async () => {
     const open = () =>
       run(`const items = levelSubmenus();
         if (items.length !== 1) return 'not-found-or-ambiguous';
-        if (items[0].getAttribute('aria-expanded') !== 'true') items[0].click();
+        if (items[0].getAttribute('aria-expanded') !== 'true') clickItem(items[0]);
         return 'open';`);
     const isOpen = (value: string | undefined) => value === "open";
     let result = await poll(open, isOpen, GEMINI4_SUBMENU_RETRY_MS);
@@ -288,7 +300,7 @@ async function selectGemini4Mode(
           if (items.length !== 1) return 'not-found-or-ambiguous';
           if (isUnavailable(items[0])) return 'unavailable';
           if (items[0].getAttribute('aria-checked') === 'true') return 'already-selected';
-          items[0].click();
+          clickItem(items[0]);
           return 'switched';`),
       (value) => value !== "not-found-or-ambiguous",
       GEMINI4_MENU_TIMEOUT_MS,
@@ -297,7 +309,7 @@ async function selectGemini4Mode(
     poll(
       () =>
         run(`const items = options(${matcher});
-          return items.length === 1 && items[0].getAttribute('aria-checked') === 'true' ? 'checked' : 'unconfirmed';`),
+          return items.length === 1 && !isUnavailable(items[0]) && items[0].getAttribute('aria-checked') === 'true' ? 'checked' : 'unconfirmed';`),
       (value) => value === "checked",
       GEMINI4_MENU_TIMEOUT_MS,
     );
@@ -333,6 +345,13 @@ async function selectGemini4Mode(
   if (!gemini4ButtonShowsTier(buttonLabel, tier)) {
     throw new Error(
       `Gemini mode picker reads "${buttonLabel ?? "(none)"}", not Gemini 4 ${tier}; not sending.`,
+    );
+  }
+  const buttonWords = gemini4ButtonWords(buttonLabel);
+  const buttonLevel = buttonWords.slice(buttonWords.indexOf(tier.toLowerCase()) + 1).join(" ");
+  if (buttonLevel && !GEMINI4_LEVEL_TERMS[level].includes(buttonLevel)) {
+    throw new Error(
+      `Gemini mode picker reads "${buttonLabel}", not Gemini 4 ${tier} / ${levelLabel}; not sending.`,
     );
   }
   await openPicker();
@@ -514,7 +533,9 @@ async function typePromptWithApps(
     const raw = await pollEvaluate<string>(
       ctx,
       pickExpression,
-      (value) => typeof value === "string" && (value.includes('"clicked"') || value.includes('"editor-changed"')),
+      (value) =>
+        typeof value === "string" &&
+        (value.includes('"clicked"') || value.includes('"editor-changed"')),
       APP_MENU_TIMEOUT_MS,
     );
     const picked = JSON.parse(raw ?? "{}") as {
@@ -523,7 +544,9 @@ async function typePromptWithApps(
       editor?: string;
     };
     if (picked.status === "editor-changed") {
-      throw new Error("Gemini prompt changed while typing the app mention; another input may have interfered. Not sending.");
+      throw new Error(
+        "Gemini prompt changed while typing the app mention; another input may have interfered. Not sending.",
+      );
     }
     if (picked.status !== "clicked") {
       throw new Error(
