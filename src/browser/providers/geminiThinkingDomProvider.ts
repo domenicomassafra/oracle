@@ -155,6 +155,12 @@ const GEMINI4_LEVEL_LABELS: Record<Gemini4DomThinkingLevel, string> = {
   medium: "Medium",
   high: "High",
 };
+// Row titles of the redesigned picker: a row that hit its limit replaces "4 Neon" with the reset time.
+const GEMINI4_TIER_TITLES: Record<Gemini4DomTier, string[]> = {
+  Hydrogen: ["everyday help", "aiuto quotidiano"],
+  Neon: ["deeper analysis", "analisi più approfondita"],
+  Carbon: ["code complex work", "codice e attività complesse"],
+};
 const THINKING_LEVEL_SUBMENU_TERMS = [
   "thinking level",
   "livello di ragionamento",
@@ -166,7 +172,8 @@ function gemini4PageHelpers(tier: Gemini4DomTier, level: Gemini4DomThinkingLevel
   return `const isVisible = (item) => item instanceof HTMLElement && item.getClientRects().length > 0;
     const words = (value) => (value || '').toLowerCase().replace(/[^a-z0-9à-ù]+/g, ' ').trim().split(' ').filter(Boolean);
     const optionSignals = (item) => [item.textContent, item.getAttribute('aria-label')];
-    const matchesTier = (item) => optionSignals(item).some(value => words(value).includes(${JSON.stringify(tier.toLowerCase())}));
+    const matchesTier = (item) => optionSignals(item).some(value => words(value).includes(${JSON.stringify(tier.toLowerCase())}) ||
+      ${JSON.stringify(GEMINI4_TIER_TITLES[tier])}.some(title => words(value).join(' ').startsWith(title)));
     const matchesLevel = (item) => optionSignals(item).some(value => ${JSON.stringify(GEMINI4_LEVEL_TERMS[level])}.includes(words(value)[0]));
     const isUnavailable = (item) => item.hasAttribute('disabled') || item.getAttribute('aria-disabled') === 'true' ||
       (item.getAttribute('data-mode-id') || '').toLowerCase().includes('upsell');
@@ -298,7 +305,7 @@ async function selectGemini4Mode(
       () =>
         run(`const items = options(${matcher});
           if (items.length !== 1) return 'not-found-or-ambiguous';
-          if (isUnavailable(items[0])) return 'unavailable';
+          if (isUnavailable(items[0])) return 'unavailable:' + items[0].textContent.replace(/\\s+/g, ' ').trim();
           if (items[0].getAttribute('aria-checked') === 'true') return 'already-selected';
           clickItem(items[0]);
           return 'switched';`),
@@ -317,10 +324,10 @@ async function selectGemini4Mode(
   ctx.log?.(`[gemini-web] Selecting Gemini 4 ${tier} with ${levelLabel} thinking level...`);
   await openPicker();
   const tierStatus = await pick("matchesTier");
-  if (tierStatus === "unavailable") {
+  if (tierStatus?.startsWith("unavailable:")) {
     await closePicker();
     throw new Error(
-      `Gemini 4 ${tier} is not available on this Google account (upsell or disabled option); not selecting it.`,
+      `Gemini 4 ${tier} is not available on this Google account (${tierStatus.slice(12) || "upsell or disabled option"}); not selecting it.`,
     );
   }
   if (tierStatus !== "switched" && tierStatus !== "already-selected") {

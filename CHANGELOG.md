@@ -9,6 +9,7 @@
 - Browser: the manual-login Chrome profile is named "Oracle (agenti)" at launch (unless a name was chosen), so its window is recognizable.
 - Gemini 4: a mode-picker label with tier and level glued together ("NeonHigh") is read as "Neon High"; it made every Neon run stop with "mode picker reads NeonHigh, not Gemini 4 Neon; not sending".
 - Gemini 4: use the redesigned picker's inner button and visible menu to select and verify the mode. If the picker label shows a different thinking level, stop before typing the prompt.
+- Gemini 4: when a tier has hit its usage limit, the redesigned picker replaces "4 Neon" with the reset time; Oracle now finds the row by its title ("Deeper analysis" / "Analisi più approfondita") and fails with "Gemini 4 Neon is not available on this Google account (… Limit resets …)" instead of "Unable to find a unique Gemini 4 Neon option".
 - Gemini browser: the run's own tab is closed when the run ends, also on success (the shared Chrome stays; `--browser-keep-browser` keeps the tab).
 
 ## 0.27.4 - 2026-12-17

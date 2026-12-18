@@ -165,6 +165,8 @@ interface FakePickerOptions {
   buttonAppearsAfter?: number;
   wrappedPicker?: boolean;
   staleButtonLevel?: boolean;
+  /** Rows as Gemini shows them once the daily limit is used up: title and reset time, no tier name. */
+  limitRows?: [hydrogen: string, neon: string];
 }
 
 class PickerElement {
@@ -231,7 +233,13 @@ function createFakePicker(options: FakePickerOptions = {}) {
   const tierRow = (text: string, tier: string, modeId: string) =>
     new PickerElement(
       text,
-      () => ({ "aria-checked": String(page.tier === tier), "data-mode-id": modeId }),
+      () => ({
+        "aria-checked": String(page.tier === tier),
+        "data-mode-id": modeId,
+        "aria-disabled": String(
+          Boolean(options.limitRows) && modeId.length === 16 && tier !== "Auto",
+        ),
+      }),
       () => {
         if (modeId.startsWith("upsell")) return;
         page.tier = tier;
@@ -241,8 +249,8 @@ function createFakePicker(options: FakePickerOptions = {}) {
     );
   const tiers = [
     tierRow("Auto Adapts to your needs", "Auto", "8c46e95b1a07cecc"),
-    tierRow("Everyday help 4 Hydrogen", "Hydrogen", "56fdd199312815e2"),
-    tierRow("Deeper analysis 4 Neon New", "Neon", "e6fa609c3fa255c0"),
+    tierRow(options.limitRows?.[0] ?? "Everyday help 4 Hydrogen", "Hydrogen", "56fdd199312815e2"),
+    tierRow(options.limitRows?.[1] ?? "Deeper analysis 4 Neon New", "Neon", "e6fa609c3fa255c0"),
     tierRow(
       "Code & complex work 4 Carbon",
       "Carbon",
@@ -401,6 +409,30 @@ describe("Gemini 4 mode picker selection", () => {
     expect(picker.tiers[3]?.clicked).toBe(0);
     expect(picker.page.tier).toBe("Neon");
   });
+
+  it.each([
+    [
+      "English",
+      "Everyday help Limit resets Dec 18, 4:42 PM",
+      "Deeper analysis Limit resets Dec 18, 4:42 PM",
+    ],
+    [
+      "Italian",
+      "Aiuto quotidiano Il limite si reimposta il 18 dic, 16:42",
+      "Analisi più approfondita Il limite si reimposta il 18 dic, 16:42",
+    ],
+  ] as const)(
+    "names the reset time when the %s Neon row has hit its limit",
+    async (_lang, hydrogen, neon) => {
+      const picker = createFakePicker({ wrappedPicker: true, limitRows: [hydrogen, neon] });
+      picker.page.tier = "Auto";
+      await expect(
+        geminiThinkingDomProvider.selectMode!(picker.ctx("Neon", "high")),
+      ).rejects.toThrow(`Gemini 4 Neon is not available on this Google account (${neon})`);
+      expect(picker.tiers[2]?.clicked).toBe(0);
+      expect(picker.page).toMatchObject({ tier: "Auto", menuOpen: false });
+    },
+  );
 
   it("refuses when the thinking level option is missing", async () => {
     const picker = createFakePicker({ noLevels: true });
