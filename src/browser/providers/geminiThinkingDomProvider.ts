@@ -50,9 +50,9 @@ export const GEMINI_THINKING_SELECTORS = {
   uploaderContainer: [".uploader-button-container", ".file-uploader"],
   uploaderElement: ["uploader.upload-button"],
   userTurnAttachment: [".file-preview-container"],
-  responseTurn: ["model-response"],
-  responseText: ["message-content", ".model-response-text message-content"],
-  responseComplete: [".response-footer.complete"],
+  responseTurn: ["model-response", '[data-test-id="model-response"]'],
+  responseText: ["message-content", ".model-response-text message-content", "[data-model-response-turn-id]"],
+  responseComplete: [".response-footer.complete", '[data-testid="chat-response-action-bar"]'],
   userQuery: ["user-query"],
   userQueryText: ["user-query-content", ".query-text"],
   spinner: ['[role="progressbar"]'],
@@ -170,7 +170,7 @@ const THINKING_LEVEL_SUBMENU_TERMS = [
 // Shared page helpers: visible, word-normalized text, and per-option matchers.
 function gemini4PageHelpers(tier: Gemini4DomTier, level: Gemini4DomThinkingLevel): string {
   return `const isVisible = (item) => item instanceof HTMLElement && item.getClientRects().length > 0;
-    const words = (value) => (value || '').toLowerCase().replace(/[^a-z0-9à-ù]+/g, ' ').trim().split(' ').filter(Boolean);
+    const words = (value) => (value || '').replace(/check_small/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9à-ù]+/g, ' ').trim().split(' ').filter(Boolean);
     const optionSignals = (item) => [item.textContent, item.getAttribute('aria-label')];
     const matchesTier = (item) => optionSignals(item).some(value => words(value).includes(${JSON.stringify(tier.toLowerCase())}) ||
       ${JSON.stringify(GEMINI4_TIER_TITLES[tier])}.some(title => words(value).join(' ').startsWith(title)));
