@@ -64,29 +64,14 @@ const downloadGeminiVideo = vi.fn<(...args: unknown[]) => Promise<void>>(async (
 
 const runGeminiWebOnce = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 
-vi.mock("../../src/gemini-web/client.js", () => ({
+vi.mock("../../src/gemini-web/client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/gemini-web/client.js")>()),
   runGeminiWebOnce,
   extractGeminiChatId: (raw: string) => (raw.includes("c_abc") ? "c_abc" : undefined),
   runGeminiWebWithFallback,
-  buildGeminiAppUrl: (authuser?: string | null) =>
-    authuser
-      ? `https://gemini.google.com/app?authuser=${encodeURIComponent(authuser)}`
-      : "https://gemini.google.com/app",
-  resolveGeminiAccountPathPrefix: (url: string, authuser?: string | null) => {
-    const match = new URL(url).pathname.match(/^\/u\/(\d+)(?:\/|$)/);
-    const prefix = match ? `/u/${match[1]}` : "";
-    if (authuser && !prefix) {
-      throw new Error("Gemini did not resolve the configured account selector.");
-    }
-    if (authuser && /^\d+$/.test(authuser) && prefix !== `/u/${authuser}`) {
-      throw new Error("Gemini resolved a different account than the configured authuser selector.");
-    }
-    return prefix;
-  },
   saveFirstGeminiImageFromOutput,
   waitForGeminiVideoUrl,
   downloadGeminiVideo,
-  GEMINI_VIDEO_TOOL: 11,
 }));
 
 const getCookies = vi.fn(async () => ({
@@ -703,6 +688,40 @@ describe("gemini-web executor", () => {
         config: { keepBrowser: false },
       }),
     ).rejects.toThrow("Gemini did not resolve the configured account selector.");
+    expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
+  });
+
+  it("reports Google's unusual traffic CAPTCHA without sending the Gemini prompt", async () => {
+    await setGeminiAuthuserConfig("work@example.com");
+    const insertText = vi.fn(async () => undefined);
+    const navigate = vi.fn(async () => ({ frameId: "f-1" }));
+    connectWithNewTab.mockResolvedValueOnce({
+      targetId: "traffic-challenge",
+      client: {
+        Runtime: {
+          enable: vi.fn(async () => undefined),
+          evaluate: vi.fn(async () => ({
+            result: {
+              value: "https://www.google.com/sorry/index?continue=redacted",
+            },
+          })),
+        },
+        Page: { enable: vi.fn(async () => undefined), navigate },
+        Input: { insertText },
+        close: vi.fn(async () => undefined),
+      },
+    });
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await expect(
+      createGeminiWebExecutor({})({
+        prompt: "hello",
+        model: "gemini-4-neon",
+        attachments: [],
+        config: { keepBrowser: false },
+      }),
+    ).rejects.toThrow("Google blocked Gemini with an unusual traffic CAPTCHA.");
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(insertText).not.toHaveBeenCalled();
     expect(runGeminiWebWithFallback).not.toHaveBeenCalled();
   });
 

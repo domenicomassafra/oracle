@@ -83,6 +83,14 @@ export function buildGeminiAppUrl(authuser?: string | null): string {
 /** Resolve Google's account-scoped path after following the authuser redirect. */
 export function resolveGeminiAccountPathPrefix(url: string, authuser?: string | null): string {
   const parsed = new URL(url);
+  if (
+    (parsed.origin === "https://www.google.com" || parsed.origin === "https://google.com") &&
+    /^\/sorry(?:\/|$)/.test(parsed.pathname)
+  ) {
+    throw new Error(
+      "Google blocked Gemini with an unusual traffic CAPTCHA. Open Gemini in the same Chrome profile, complete the CAPTCHA, then retry.",
+    );
+  }
   if (parsed.origin !== new URL(GEMINI_APP_URL).origin) {
     throw new Error("Gemini app navigation did not resolve on gemini.google.com.");
   }

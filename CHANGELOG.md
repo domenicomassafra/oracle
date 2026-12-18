@@ -11,6 +11,7 @@
 - Gemini 4: use the redesigned picker's inner button and visible menu to select and verify the mode. If the picker label shows a different thinking level, stop before typing the prompt.
 - Gemini 4: when a tier has hit its usage limit, the redesigned picker replaces "4 Neon" with the reset time; Oracle now finds the row by its title ("Deeper analysis" / "Analisi più approfondita") and fails with "Gemini 4 Neon is not available on this Google account (… Limit resets …)" instead of "Unable to find a unique Gemini 4 Neon option".
 - Gemini browser: the run's own tab is closed when the run ends, also on success (the shared Chrome stays; `--browser-keep-browser` keeps the tab).
+- Gemini browser: distinguish Google's unusual-traffic CAPTCHA redirect from an unresolved account, stop before transmitting the prompt, and direct the operator to complete it in the same Chrome profile.
 
 ## 0.27.4 - 2026-12-17
 
