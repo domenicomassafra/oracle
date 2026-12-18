@@ -2160,7 +2160,14 @@ describe("waitForAssistantResponse", () => {
         { evaluate, terminateExecution } as unknown as ChromeClient["Runtime"],
         1_800_000,
         logger,
-      ).then(() => { outcome = "resolved"; }, (error: Error) => { outcome = error.message; });
+      ).then(
+        () => {
+          outcome = "resolved";
+        },
+        (error: Error) => {
+          outcome = error.message;
+        },
+      );
       await vi.advanceTimersByTimeAsync(15_000);
       expect(outcome).toMatch(/CDP.*not respond/i);
     } finally {

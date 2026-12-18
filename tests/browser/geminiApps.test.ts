@@ -117,7 +117,9 @@ describe("Gemini app mentions", () => {
       await typeKeys(text);
       editor.textContent += "unexpected";
     });
-    await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow("Gemini prompt changed");
+    await expect(geminiThinkingDomProvider.typePrompt(ctx)).rejects.toThrow(
+      "Gemini prompt changed",
+    );
     expect(items[0]?.clicked).toBe(0);
   });
 

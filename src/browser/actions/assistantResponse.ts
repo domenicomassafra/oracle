@@ -349,12 +349,16 @@ export async function waitForAssistantResponse(
   const original = Runtime;
   Runtime = new Proxy(original, {
     get(target, key) {
-      if (key === "evaluate") return (params: Parameters<ChromeClient["Runtime"]["evaluate"]>[0]) => {
-        const evaluation = original.evaluate(params);
-        return params?.awaitPromise ? evaluation : withTimeout(evaluation, 10_000, "CDP Runtime.evaluate did not respond");
-      };
+      if (key === "evaluate")
+        return (params: Parameters<ChromeClient["Runtime"]["evaluate"]>[0]) => {
+          const evaluation = original.evaluate(params);
+          return params?.awaitPromise
+            ? evaluation
+            : withTimeout(evaluation, 10_000, "CDP Runtime.evaluate did not respond");
+        };
       if (key === "terminateExecution" && typeof original.terminateExecution === "function") {
-        return () => withTimeout(original.terminateExecution!(), 2_000, "CDP termination did not respond");
+        return () =>
+          withTimeout(original.terminateExecution!(), 2_000, "CDP termination did not respond");
       }
       return Reflect.get(target, key);
     },
