@@ -51,7 +51,11 @@ export const GEMINI_THINKING_SELECTORS = {
   uploaderElement: ["uploader.upload-button"],
   userTurnAttachment: [".file-preview-container"],
   responseTurn: ["model-response", '[data-test-id="model-response"]'],
-  responseText: ["message-content", ".model-response-text message-content", "[data-model-response-turn-id]"],
+  responseText: [
+    "message-content",
+    ".model-response-text message-content",
+    "[data-model-response-turn-id]",
+  ],
   responseComplete: [".response-footer.complete", '[data-testid="chat-response-action-bar"]'],
   userQuery: ["user-query"],
   userQueryText: ["user-query-content", ".query-text"],
