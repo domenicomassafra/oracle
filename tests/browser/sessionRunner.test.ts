@@ -602,6 +602,42 @@ describe("runBrowserSessionExecution", () => {
     expect(result.warnings).toContainEqual(warning);
   });
 
+  test("records Gemini app consent evidence even when Gemini asked for no approval", async () => {
+    const evidence = { apps: ["Computer MCP"], consent: "once" as const, approvals: 0 };
+    const executeBrowser = vi.fn(async () => ({
+      answerText: "mac-studio-dodo",
+      answerMarkdown: "mac-studio-dodo",
+      tookMs: 1000,
+      answerTokens: 3,
+      answerChars: 14,
+      geminiApps: evidence,
+    }));
+    const result = await runBrowserSessionExecution(
+      {
+        runOptions: { ...baseRunOptions, browserFollowUps: [] },
+        browserConfig: baseConfig,
+        cwd: "/repo",
+        log: vi.fn(),
+      },
+      {
+        executeBrowser,
+        assemblePrompt: async () => ({
+          markdown: "prompt",
+          composerText: "prompt",
+          estimatedInputTokens: 5,
+          attachments: [],
+          inlineFileCount: 0,
+          tokenEstimateIncludesInlineFiles: false,
+          attachmentsPolicy: "auto",
+          attachmentMode: "inline",
+          fallback: null,
+        }),
+      },
+    );
+
+    expect(result.geminiApps).toEqual(evidence);
+  });
+
   test("passes browser follow-up prompts into the browser runner", async () => {
     const executeBrowser = vi.fn(async () => ({
       answerText: "ok",

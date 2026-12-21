@@ -422,6 +422,7 @@ async function executeAssembledBrowserSession({
     archive: browserResult.archive,
     modelSelection,
     thinkingSelection,
+    geminiApps: browserResult.geminiApps,
     providerNativeCapture: browserResult.providerNativeCapture,
     warnings,
     answerText,
