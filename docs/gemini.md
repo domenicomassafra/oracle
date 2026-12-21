@@ -80,7 +80,7 @@ Notes:
 - `--generate-video` sends the web UI's "Create video" tool, then polls the chat until Gemini attaches the mp4 (up to 10 minutes). When the turn ends without a video (daily limit, plan upsell or refusal) the run fails with Gemini's reply text; nothing is saved. Each run uses one video from the account's daily allowance.
 - When `accountPool` is configured, `--generate-video` selects an account with the `video` capability. Use `--account <id>` or `--profile <name>` to choose an isolated Gemini profile explicitly.
 - `--browser-model-strategy` only affects ChatGPT automation; Gemini web always uses the explicit Gemini model ID.
-- `gemini-3-deep-think` is browser-only for now. `--engine api` rejects it instead of silently falling back to regular Gemini Pro.
+- `gemini-3-deep-think` and `gemini-3-pro-deep-think` select the same browser-only model in the CLI and MCP. Preview it with `oracle --engine browser --model gemini-3-deep-think --dry-run summary -p "Review this"`. API and multi-model requests reject Deep Think.
 - Oracle intentionally does not expose generic `low` / `medium` / `high` Gemini aliases. Explicit IDs keep model choice, billing, and thinking-effort configuration distinct.
 - If Chrome cookie extraction fails, the missing-cookie error now includes any cookie-reader warnings plus `--browser-manual-login` / `--browser-inline-cookies-file` guidance.
 

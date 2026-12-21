@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.6 - 2026-12-21
+
+**Highlights:** The fork absorbs upstream `steipete/oracle` v0.27.1 (released 21/12 15:36Z: Markdown attachment verification #660, late Send button #662, Gemini Deep Think in browser runs #665, Deep Think routing #670, shared browser/report/MCP code #671-#687) and keeps only the patches it still needs.
+
+- Fork patches kept: Gemini web `browser.geminiAuthuser` routing (upstream PR #658 closed) and CDP `Input.insertText` for Gemini DOM prompts (upstream PR #657 closed). One browser profile per account does not replace them: the Studio automation profile holds several Google accounts, and `authuser` is what picks the configured one; Gemini's editor ignores `execCommand('insertText')` whatever profile it runs in.
+- Fork patches kept: Claude/Grok web providers, `accountPool`/`--account`/`--profile`, Gemini 4 DOM mode picker with verified thinking level, Gemini apps with explicit tool consent, `--generate-video` (Veo), ChatGPT browser default GPT-6.2 at High effort, effort slider wrapper and Immediato tier, closed/follow-up handling (`collectBrowserFollowUps`, checkpoint before the next prompt), MCP operator policy (browser-only engine, GPT allowlist), serve token from file, Wayland Chrome flags, bounded MCP log tails.
+- Upstream now carries the Send button wait and the removed `if (status === "missing") break`, so the fork stops patching that in `promptComposer.ts`.
+
 ## 0.27.5 - 2026-12-17
 
 - Browser: checkpoint each verified reply in `--write-output` before sending another prompt. An unsent follow-up returns completed turns with an explicit warning; uncertain submissions still fail. Do not press Enter when a follow-up Send button is unavailable, and fall back to the captured response after one unsuccessful Markdown copy.
@@ -80,6 +88,18 @@
 - Claude API: preserve prompt text across segmented input blocks, stream partial output progressively, and use adaptive thinking for Claude 5.5 models.
 - Search: honor model `supportsSearch` metadata before attaching provider search tools.
 - Gemini web: add the host-local `browser.geminiAuthuser` selector to app navigation and account-scoped RPC paths; fail closed when Google cannot resolve the selector without putting it in remote payloads or session metadata.
+
+## 0.27.1 - 2026-12-21
+
+**Highlights:** Oracle now verifies attachments when ChatGPT renders your prompt as Markdown and once again accepts Gemini Deep Think in CLI and MCP browser runs.
+
+- Browser: verify attachments when ChatGPT renders Markdown in the sent prompt and distinguish a mismatched prompt from missing files. Thanks @Sogl (#660).
+- Browser: wait for a late Send button before using the Enter fallback for text-only prompts. Thanks @liby (#662).
+- Gemini: accept Deep Think in CLI and MCP browser runs while keeping it unavailable in API mode. Thanks @ha-quang-vu (#665).
+- MCP: resolve each panel member’s provider URL independently when no shared API endpoint is configured.
+- Dependencies: refresh the OpenAI and MCP clients, browser tools, and TypeScript while keeping Node 24 support and the two-day release cooldown.
+
+[npm](https://www.npmjs.com/package/@steipete/oracle/v/0.27.1) · [Registry tarball](https://registry.npmjs.org/@steipete/oracle/-/oracle-0.27.1.tgz) · [Integrity metadata](https://registry.npmjs.org/@steipete%2foracle/0.27.1) · [CI proof](https://github.com/steipete/oracle/actions/runs/50782319817)
 
 ## 0.27.0 - 2026-12-12
 

@@ -1,4 +1,4 @@
-# oracle 🧿 — Bring a second brain, not a second briefing
+# Oracle
 
 <p align="center">
   <img src="./README-header.png" alt="Oracle CLI header banner" width="1100">
@@ -12,7 +12,7 @@
   <a href="https://github.com/steipete/homebrew-tap/blob/main/Formula/oracle.rb"><img src="https://img.shields.io/badge/homebrew-steipete%2Ftap-orange?style=flat-square" alt="Homebrew tap"></a>
 </p>
 
-Oracle is a CLI and MCP server that bundles a prompt with the files you select, sends that context to an AI model through an API or a signed-in browser, and stores the result as a session. It is for developers and coding agents that need a second-model review grounded in the actual project.
+Oracle is a CLI and MCP server that bundles a prompt with the files you select, sends the bundle through an API or a signed-in browser, and saves the answer in a session.
 
 Full documentation is at [askoracle.sh](https://askoracle.sh).
 
@@ -50,7 +50,7 @@ oracle --render \
   --file package.json
 ```
 
-This prints the exact prompt and numbered file contents Oracle would send. It does not need credentials and does not contact a model.
+Review the prompt and numbered file contents without credentials or a network request. Use `--dry-run summary` to see how the selected engine will handle the files.
 
 When an engine is configured, remove `--render` to request an answer:
 
@@ -61,7 +61,7 @@ oracle \
   --file "!**/*.test.ts"
 ```
 
-Oracle chooses API mode when an OpenAI key is available and browser mode otherwise. Use `--engine api` or `--engine browser` to make the choice explicit. The [quickstart](docs/quickstart.md) covers the first API and browser runs.
+For a single model that supports both engines, a fresh install uses the API when `OPENAI_API_KEY` or `OPENROUTER_API_KEY` is set. Otherwise it uses the browser. Use `--engine api` or `--engine browser` to choose explicitly. See the [quickstart](docs/quickstart.md) for examples.
 
 ## Choose an engine
 
@@ -113,14 +113,6 @@ For agent integrations, run the `oracle-mcp` stdio server or install the Oracle 
 | Configuration and commands | [Configuration](docs/configuration.md) · [CLI reference](docs/cli-reference.md)                                                                                    |
 | Agent integrations         | [Agents](docs/agents.md) · [MCP](docs/mcp.md) · [Bridge](docs/bridge.md)                                                                                           |
 
-## Related projects
-
-- [Trimmy](https://trimmy.app) — Flatten multiline shell snippets so they paste and run once.
-- [CodexBar](https://codexbar.app) — Keep Codex token windows visible in the macOS menu bar.
-- [MCPorter](https://mcporter.dev) — TypeScript toolkit and CLI for Model Context Protocol servers.
-
-The name was inspired by [Amp's Oracle](https://ampcode.com/news/oracle).
-
 ## Development
 
 ```bash
@@ -131,7 +123,9 @@ pnpm build
 pnpm docs:check
 ```
 
-Manual browser and provider tests are documented in [docs/manual-tests.md](docs/manual-tests.md).
+See the [testing guide](docs/testing.md) for local checks and [manual tests](docs/manual-tests.md) for browser and provider verification.
+
+The name was inspired by [Amp’s Oracle](https://ampcode.com/news/oracle).
 
 ## License
 
