@@ -8,9 +8,9 @@ import { mkdir, mkdtemp, readdir, rm, writeFile, readFile, stat } from "node:fs/
 import {
   buildManualLoginChromeFlagsForTest,
   createRemoteServer,
-  RunSlots,
   pickClientBrowserConfig,
 } from "../../src/remote/server.js";
+import { RunSlots } from "../../src/remote/runSlots.js";
 import { createRemoteBrowserExecutor } from "../../src/remote/client.js";
 import { isAuthorizedBearer } from "../../src/remote/bearerAuth.js";
 import type { BrowserRunResult } from "../../src/browserMode.js";

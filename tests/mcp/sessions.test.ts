@@ -101,7 +101,7 @@ describe("sessions MCP tool", () => {
       structuredContent: { entries: SessionMetadata[] };
     };
     expect(readSession).toHaveBeenCalledExactlyOnceWith("s2");
-    expect(readLog).not.toHaveBeenCalled();
+    expect(readLogTail).not.toHaveBeenCalled();
     expect(readRequest).not.toHaveBeenCalled();
     expect(result.structuredContent.entries[0]).toEqual(
       expect.objectContaining({ id: "s2", status: "running", model: "gpt-5.2-pro", mode: "api" }),

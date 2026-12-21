@@ -1539,8 +1539,7 @@ async function captureAssistantTurn(
   const copiedMarkdown = await raceWithDisconnect(
     captureAssistantMarkdown(Runtime, answer.meta, logger),
   ).catch(() => null);
-  if (!copiedMarkdown)
-    logger("[browser] Markdown copy fallback: using captured assistant text.");
+  if (!copiedMarkdown) logger("[browser] Markdown copy fallback: using captured assistant text.");
 
   const matcher = buildPromptEchoMatcher(turnPrompt);
   let { answerText, answerMarkdown } = await maybeRecoverLongAssistantResponse({

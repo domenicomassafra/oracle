@@ -4,8 +4,7 @@ import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { sessionStore, type SessionModelRun } from "../../src/sessionStore.js";
-import { applyConsultPreset } from "../../src/mcp/consultPresets.ts";
-import { consultInputSchema } from "../../src/mcp/types.ts";
+import { applyConsultPreset, consultInputSchema } from "../../src/mcp/types.ts";
 import { setOracleHomeDirOverrideForTest } from "../../src/oracleHome.js";
 import {
   buildConsultBrowserConfig,

@@ -76,6 +76,9 @@ importers:
       osc-progress:
         specifier: ^0.3.5
         version: 0.3.5
+      puppeteer-core:
+        specifier: ^26.3.0
+        version: 26.3.0
       shiki:
         specifier: ^4.6.1
         version: 4.6.1
@@ -119,9 +122,6 @@ importers:
       oxlint:
         specifier: ^1.98.0
         version: 1.98.0
-      puppeteer-core:
-        specifier: ^26.3.0
-        version: 26.3.0
       tsx:
         specifier: ^4.23.16
         version: 4.23.16

@@ -126,9 +126,7 @@ export async function buildProjectSourcesBrowserConfig({
     flagConfig.manualLoginCookieSync ?? sessionBrowserDefaults.manualLoginCookieSync;
   const cookieSync =
     flagConfig.cookieSync ??
-    (manualLogin
-      ? manualLoginCookieSync === true
-      : sessionBrowserDefaults.cookieSync === true);
+    (manualLogin ? manualLoginCookieSync === true : sessionBrowserDefaults.cookieSync === true);
   return {
     ...sessionBrowserDefaults,
     ...flagConfig,

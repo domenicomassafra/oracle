@@ -138,7 +138,6 @@ interface CliOptions extends OptionValues, BrowserFlagOptions {
   zombieTimeout?: number;
   zombieLastActivity?: boolean;
 
-
   browserFollowUp?: string[];
   browserAttachments?: RunOracleOptions["browserAttachments"];
   browserInlineFiles?: boolean;

@@ -203,7 +203,7 @@ export async function runWaitTool(input: unknown, extra?: { signal?: AbortSignal
   const { id, timeoutMs } = waitInputSchema.parse(input);
   const result = await waitForSessionTerminal({ id, timeoutMs, signal: extra?.signal });
   const { metadata } = result;
-  const logTail = await readSessionLogTail(metadata.id);
+  const logTail = (await readSessionLogTail(metadata.id, 4_000)) ?? "";
   const summary = `Session ${metadata.id} (${metadata.status}; wait=${result.waitStatus})`;
   return {
     content: textContent([summary, logTail || "(log empty)"].join("\n")),
