@@ -19,13 +19,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, xcode-27, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [24, 26]
-        # GitHub spesso non assegna il runner a questa coppia ("job was not acquired"): il fork la salta.
-        # https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations#excluding-matrix-configurations
-        exclude:
-          - os: xcode-27
-            node: 24
+        # xcode-27 rimosso nel fork: runner hosted spesso non assegnato (actions/runner-images#15291).
+        # Verifica macOS eseguita localmente su Mac Studio.
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
