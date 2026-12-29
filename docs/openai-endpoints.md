@@ -9,6 +9,8 @@ Oracle uses the official OpenAI Node.js SDK, which allows it to connect to any A
 - Local inference servers (e.g., vLLM, Ollama)
 - Proxy servers (e.g., LiteLLM)
 
+Custom gateways must support streaming Chat Completions. If the gateway returns an ordinary JSON response or closes the connection without a single stream event, Oracle reports an error without resubmitting the prompt.
+
 ## Azure OpenAI
 
 Oracle uses Azure's v1 Responses endpoint when `--azure-endpoint` (or `azure.endpoint`) is set.
@@ -41,9 +43,9 @@ Notes:
 Check provider readiness before an API run:
 
 ```bash
-oracle doctor --providers --models gpt-6.2-astra,claude-sonnet-5-5,gemini-4-carbon,grok-4.1
-oracle --preflight --models gpt-6.2-astra,gemini-4-carbon
-oracle --route --model gpt-6.2-astra
+oracle doctor --providers --models gpt-6.2-sol,claude-sonnet-5-6,gemini-4-carbon
+oracle --preflight --models gpt-6.2-sol,gemini-4-carbon
+oracle --route --model gpt-5.4
 ```
 
 The output is redacted and local: provider, base host, key source, Azure status, and missing-route errors. These commands exit before sending a prompt or creating a session.
@@ -51,8 +53,8 @@ The output is redacted and local: provider, base host, key source, Azure status,
 When Azure env/config is present, GPT-family API models route through Azure unless you force first-party OpenAI:
 
 ```bash
-oracle --provider openai --route --model gpt-6.2-astra
-oracle --no-azure --route --model gpt-6.2-astra
+oracle --provider openai --route --model gpt-5.4
+oracle --no-azure --route --model gpt-5.4
 ```
 
 ### CLI Configuration
@@ -66,8 +68,8 @@ oracle --azure-endpoint https://... --azure-deployment my-deployment-name
 Force first-party OpenAI when Azure env vars are exported:
 
 ```bash
-oracle --provider openai --engine api --model gpt-6.2-astra -p "Review this"
-oracle --no-azure --engine api --model gpt-6.2-astra -p "Review this"
+oracle --provider openai --engine api --model gpt-5.5-pro -p "Review this"
+oracle --no-azure --engine api --model gpt-5.5-pro -p "Review this"
 ```
 
 ## GPT-5.6 Pro reasoning mode

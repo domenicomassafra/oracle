@@ -1207,11 +1207,7 @@ function buildThinkingTimeExpression(
         if (!isActiveSimple(currentSimple)) return null;
         const slider = currentSimple.querySelector('[data-model-reasoning-effort-slider]') ??
           currentSimple.querySelector('[data-model-picker-power-slider]') ?? (currentSimple.getAttribute('data-reasoning-slider') != null ? currentSimple : null);
-        // The 2026-12 picker wraps the keyboard owner: [data-model-picker-power-slider]
-        // is the parent of the role="menuitem" [data-reasoning-slider] row, so look
-        // up first (older layouts) and then down into the wrapper.
-        const control = slider?.closest?.('[role="menuitem"]') ??
-          slider?.querySelector?.('[role="menuitem"][data-reasoning-slider]');
+        const control = slider?.closest?.('[role="menuitem"]') ?? slider?.querySelector?.('[role="menuitem"][data-reasoning-slider]');
         const thumb = slider?.querySelector?.('[role="slider"]');
         if (!control || !thumb || !isVisible(control)) return null;
         // The selected label leads localized aria-describedby prose, while punctuation

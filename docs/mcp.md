@@ -23,6 +23,8 @@ The server uses MCP SDK v2 and serves both modern and legacy protocol clients ov
 
 Claude Code can call `oracle-mcp` and ask a subscription-backed ChatGPT browser session for a second opinion. Use the `chatgpt-pro-heavy` preset when you want a compact MCP request that targets ChatGPT browser mode, the current Pro picker alias, and Pro Extended thinking time. The preset is intentionally boring at the API layer: it is a shortcut for existing browser-mode fields, not a new model id.
 
+Run `oracle-mcp --help` or `oracle oracle-mcp -h` to print usage and exit without opening the stdio transport.
+
 ## Tools
 
 ### `chatgpt_image`

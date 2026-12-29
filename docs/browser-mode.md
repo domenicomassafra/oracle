@@ -429,7 +429,7 @@ Prefer to keep Chrome entirely on the remote Mac (no DevTools tunneling, no manu
 
    ```
    Listening at 0.0.0.0:9473
-   Access token: c4e5f9...
+   Access token: <token>
    ```
 
    Use `--host`, `--port`, `--token`, or `--token-file` to override the defaults if needed.
@@ -440,7 +440,7 @@ Prefer to keep Chrome entirely on the remote Mac (no DevTools tunneling, no manu
    ```bash
    oracle --engine browser \
      --remote-host 192.168.64.2:9473 \
-     --remote-token c4e5f9... \
+     --remote-token '<token>' \
    --prompt "Summarize the incident doc" \
     --file docs/incidents/latest.md
    ```

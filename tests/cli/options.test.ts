@@ -229,9 +229,9 @@ describe("resolveApiModel", () => {
     expect(resolveApiModel("GPT-5.1-CODEX")).toBe("gpt-5.1-codex");
     expect(resolveApiModel("claude-4.6-sonnet")).toBe("claude-4.6-sonnet");
     expect(resolveApiModel("Claude Opus 4.1")).toBe("claude-4.1-opus");
-    expect(resolveApiModel("sonnet")).toBe("claude-sonnet-5-5");
-    expect(resolveApiModel("opus")).toBe("claude-opus-5-5");
-    expect(resolveApiModel("CLAUDE")).toBe("claude-opus-5-5");
+    expect(resolveApiModel("sonnet")).toBe("claude-sonnet-5-6");
+    expect(resolveApiModel("opus")).toBe("claude-opus-5-6");
+    expect(resolveApiModel("CLAUDE")).toBe("claude-opus-5-6");
     expect(resolveApiModel("Gemini")).toBe("gemini-4-carbon");
     expect(resolveApiModel("Gemini 3.5 Flash")).toBe("gemini-3.5-flash");
     expect(resolveApiModel("Gemini 3.1 Flash-Lite")).toBe("gemini-3.1-flash-lite");
@@ -430,6 +430,9 @@ describe("inferModelFromLabel", () => {
 
 describe("Claude family labels without the claude prefix", () => {
   test.each([
+    ["claude", "claude-opus-5-5"],
+    ["opus", "claude-opus-5-5"],
+    ["sonnet", "claude-sonnet-5-5"],
     ["Fable 5.2", "claude-fable-5-2"],
     ["fable-5.2", "claude-fable-5-2"],
     ["opus 5.5", "claude-opus-5-5"],

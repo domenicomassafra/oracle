@@ -279,6 +279,7 @@ export interface StoredRunOptions {
 
 export interface SessionMetadata {
   id: string;
+  fileCount?: number;
   createdAt: string;
   status: string;
   promptPreview?: string;

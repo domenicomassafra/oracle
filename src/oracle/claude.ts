@@ -1,3 +1,4 @@
+import { ADAPTIVE_CLAUDE_MODELS } from "./config.js";
 import type {
   ClientLike,
   ModelName,
@@ -44,7 +45,7 @@ async function callClaude({
     ],
     stream,
   };
-  if (/^claude-(?:fable-5-2|opus-5-5|sonnet-5-5|haiku-5-5)$/.test(model)) {
+  if (Object.hasOwn(ADAPTIVE_CLAUDE_MODELS, model)) {
     payload.thinking = { type: "adaptive" };
     if (body.reasoning?.effort) payload.output_config = { effort: body.reasoning.effort };
   }
@@ -60,6 +61,25 @@ async function callClaude({
   });
 }
 
+export function claudeLimitReason(reason: string | null | undefined): string | undefined {
+  if (reason === "max_tokens") {
+    return "Claude reached max_tokens. Raise --max-output or lower --reasoning-effort.";
+  }
+  if (reason === "model_context_window_exceeded") {
+    return "Claude reached the context window limit. Reduce the prompt or attached files.";
+  }
+  if (reason === "length") return "Claude reached the output or context limit.";
+  return undefined;
+}
+
+interface ClaudeUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_creation?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number };
+}
+
 async function parseClaudeResponse(raw: Response): Promise<OracleResponse> {
   const body = await raw.text();
   if (!body.trim()) {
@@ -69,8 +89,9 @@ async function parseClaudeResponse(raw: Response): Promise<OracleResponse> {
   }
   let json: {
     id?: string;
-    content?: Array<{ text?: string }>;
-    usage?: { input_tokens?: number; output_tokens?: number };
+    stop_reason?: string;
+    content?: Array<{ type?: string; text?: string }>;
+    usage?: ClaudeUsage;
     error?: { message?: string };
   };
   try {
@@ -87,17 +108,45 @@ async function parseClaudeResponse(raw: Response): Promise<OracleResponse> {
   if (json.error) {
     throw new Error(json.error.message || "Claude request failed");
   }
-  const textParts = json.content?.map((part) => part.text ?? "").filter(Boolean) ?? [];
-  const outputText = textParts.join("");
+  const outputText =
+    json.content
+      ?.filter((part) => !part.type || part.type === "text")
+      .map((part) => part.text ?? "")
+      .filter(Boolean)
+      .join("") ?? "";
+  return buildClaudeResponse(json.id, outputText, json.stop_reason, json.usage);
+}
+
+function buildClaudeResponse(
+  id: string | undefined,
+  outputText: string,
+  stopReason: string | undefined,
+  usage: ClaudeUsage | undefined,
+): OracleResponse {
+  const limit = claudeLimitReason(stopReason);
+  // Messages reports uncached input separately. Oracle's input total includes the cache.
+  const cached = usage?.cache_read_input_tokens ?? 0;
+  const hourWrites = usage?.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+  const writes =
+    usage?.cache_creation_input_tokens ??
+    (usage?.cache_creation?.ephemeral_5m_input_tokens ?? 0) + hourWrites;
+  const input = (usage?.input_tokens ?? 0) + cached + writes;
+  const output = usage?.output_tokens ?? 0;
   return {
-    id: json.id ?? `claude-${Date.now()}`,
-    status: "completed",
+    id: id ?? `claude-${Date.now()}`,
+    status: limit ? "incomplete" : "completed",
+    ...(limit && { incomplete_details: { reason: limit } }),
     output_text: [outputText],
     output: [{ type: "text", text: outputText }],
-    usage: {
-      input_tokens: json.usage?.input_tokens ?? 0,
-      output_tokens: json.usage?.output_tokens ?? 0,
-      total_tokens: (json.usage?.input_tokens ?? 0) + (json.usage?.output_tokens ?? 0),
+    usage: usage && {
+      input_tokens: input,
+      input_tokens_details: {
+        cached_tokens: cached,
+        cache_write_tokens: writes,
+        cache_write_1h_tokens: hourWrites,
+      },
+      output_tokens: output,
+      total_tokens: input + output,
     },
   };
 }
@@ -111,8 +160,8 @@ function parseClaudeStream(raw: Response): ResponseStreamLike {
   const decoder = new TextDecoder();
   const blocks = new Map<number, string>();
   let id = "";
-  let inputTokens = 0;
-  let outputTokens = 0;
+  let usage: ClaudeUsage | undefined;
+  let stopReason: string | undefined;
   let completed = false;
   let final: OracleResponse | undefined;
   let streamError: unknown;
@@ -161,18 +210,13 @@ function parseClaudeStream(raw: Response): ResponseStreamLike {
             throw new Error(`Claude stream failed: ${error?.message ?? "unknown provider error"}`);
           }
           if (type === "message_start") {
-            const message = event.message as
-              | { id?: string; usage?: { input_tokens?: number; output_tokens?: number } }
-              | undefined;
+            const message = event.message as { id?: string; usage?: ClaudeUsage } | undefined;
             id = message?.id ?? "";
-            inputTokens = message?.usage?.input_tokens ?? inputTokens;
-            outputTokens = message?.usage?.output_tokens ?? outputTokens;
+            usage = message?.usage;
           } else if (type === "message_delta") {
-            const usage = event.usage as
-              | { input_tokens?: number; output_tokens?: number }
-              | undefined;
-            inputTokens = usage?.input_tokens ?? inputTokens;
-            outputTokens = usage?.output_tokens ?? outputTokens;
+            const delta = event.delta as { stop_reason?: string } | undefined;
+            stopReason = delta?.stop_reason ?? stopReason;
+            if (event.usage) usage = { ...usage, ...(event.usage as ClaudeUsage) };
           } else if (type === "content_block_start" || type === "content_block_delta") {
             const index = event.index;
             if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
@@ -202,17 +246,7 @@ function parseClaudeStream(raw: Response): ResponseStreamLike {
         .sort(([left], [right]) => left - right)
         .map(([, value]) => value)
         .join("");
-      final = {
-        id,
-        status: "completed",
-        output_text: [text],
-        output: [{ type: "text", text }],
-        usage: {
-          input_tokens: inputTokens,
-          output_tokens: outputTokens,
-          total_tokens: inputTokens + outputTokens,
-        },
-      };
+      final = buildClaudeResponse(id, text, stopReason, usage);
     } catch (error) {
       streamError = error;
       throw error;

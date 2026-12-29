@@ -155,6 +155,81 @@ describe("oracle CLI integration", () => {
     INTEGRATION_TIMEOUT,
   );
 
+  test("rejects copy before a JSON preview can write to the clipboard", async () => {
+    const result = await execCli(["--preview", "json", "--copy", "-p", "Inspect this file"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--dry-run cannot be combined with --copy-markdown.");
+  });
+
+  test.each(["api", "browser"])(
+    "prints parseable %s dry-run JSON even with duplicate inputs",
+    async (engine) => {
+      const home = await mkdtemp(path.join(os.tmpdir(), "oracle-preview-json-"));
+      try {
+        const file = path.join(home, "sample.txt");
+        await writeFile(file, "included text");
+        const result = await execCli(
+          ["--engine", engine, "--dry-run=json", "-p", "Inspect this file", "-f", file, file],
+          { env: { ...process.env, ORACLE_HOME_DIR: home, ORACLE_DISABLE_KEYTAR: "1" } },
+        );
+        expect(result.code).toBe(0);
+        const preview = JSON.parse(result.stdout);
+        expect(preview.engine).toBe(engine);
+        expect(preview.tokenEstimate).toBeGreaterThan(0);
+        expect(preview.prompt ?? preview.composerText).toContain("1 | included text");
+        expect(result.stderr).toContain("Ignoring duplicate");
+        expect(await readdir(home)).not.toContain("sessions");
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+    INTEGRATION_TIMEOUT,
+  );
+
+  test.each([["--dry-run", "summary"], ["--render"]])(
+    "applies the configured file limit to %s",
+    async (...flags) => {
+      const result = await execCli([
+        ...flags,
+        "--engine",
+        "api",
+        "--max-file-size-bytes",
+        "10",
+        "-p",
+        "Review the package",
+        "-f",
+        "package.json",
+      ]);
+      expect(result.code).toBe(1);
+      expect(result.stdout + result.stderr).toContain("exceed");
+    },
+    INTEGRATION_TIMEOUT,
+  );
+
+  test(
+    "points --path at the stored request in modern and legacy sessions",
+    async () => {
+      const home = await mkdtemp(path.join(os.tmpdir(), "oracle-request-path-"));
+      try {
+        const dir = path.join(home, "sessions", "sample");
+        await mkdir(dir, { recursive: true });
+        await writeFile(path.join(dir, "meta.json"), JSON.stringify({ id: "sample", options: {} }));
+        await writeFile(path.join(dir, "output.log"), "");
+        for (const request of ["meta.json", "request.json"]) {
+          if (request === "request.json") await writeFile(path.join(dir, request), "{}");
+          const result = await execCli(["session", "sample", "--path"], {
+            env: { ...process.env, ORACLE_HOME_DIR: home },
+          });
+          expect(result.code).toBe(0);
+          expect(result.stdout).toContain(`Request: ${path.join(dir, request)}`);
+        }
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+    INTEGRATION_TIMEOUT,
+  );
+
   test(
     "does not prune stored sessions during a dry-run",
     async () => {
@@ -2012,7 +2087,7 @@ module.exports = () => ({
           "--prompt",
           "Shorthand multi-model normalization prompt that is safely over twenty characters.",
           "--models",
-          "gpt-5.1,gemini,sonnet",
+          "gpt-5.1,gemini,sonnet,claude-sonnet-5-5,claude,claude-opus-5-5",
         ],
         { env },
       );
@@ -2026,7 +2101,14 @@ module.exports = () => ({
         (m: { model: string }) => m.model,
       );
       expect(selectedModels).toEqual(
-        expect.arrayContaining(["gpt-5.1", "gemini-4-carbon", "claude-sonnet-5-5"]),
+        expect.arrayContaining([
+          "gpt-5.1",
+          "gemini-4-carbon",
+          "claude-sonnet-5-6",
+          "claude-sonnet-5-5",
+          "claude-opus-5-6",
+          "claude-opus-5-5",
+        ]),
       );
       expect(metadata.status).toBe("completed");
 

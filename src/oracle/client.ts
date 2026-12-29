@@ -10,7 +10,7 @@ import type {
   ResponseStreamLike,
 } from "./types.js";
 import { createGeminiClient } from "./gemini.js";
-import { createClaudeClient } from "./claude.js";
+import { claudeLimitReason, createClaudeClient } from "./claude.js";
 import { isOpenRouterBaseUrl } from "./modelResolver.js";
 import { isCustomBaseUrl } from "./baseUrl.js";
 
@@ -52,7 +52,7 @@ export function createDefaultClientFactory(): ClientFactory {
           }),
     });
     if (openRouter || customProxy) {
-      return buildOpenRouterCompletionClient(instance);
+      return buildOpenRouterCompletionClient(instance, options?.model);
     }
 
     return {
@@ -128,7 +128,8 @@ function loadCustomClientFactory(): ClientFactory | null {
   return null;
 }
 
-function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
+function buildOpenRouterCompletionClient(instance: OpenAI, selectedModel?: string): ClientLike {
+  const claudeId = /^(?:anthropic\/)?claude-/;
   const adaptRequest = (body: OracleRequestBody) => {
     const messages: { role: "system" | "user" | "assistant"; content: string }[] = [];
     if (body.instructions) {
@@ -154,20 +155,33 @@ function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
     return base;
   };
 
+  function claudeLimit(
+    model: string,
+    choice?: { finish_reason: string | null; native_finish_reason?: string },
+  ) {
+    if (!claudeId.test(model) && !claudeId.test(selectedModel ?? "")) return undefined;
+    return (
+      claudeLimitReason(choice?.native_finish_reason) ?? claudeLimitReason(choice?.finish_reason)
+    );
+  }
+
   const adaptResponse = (
     id: string | undefined,
     text: string,
     usage: ChatCompletion["usage"],
+    limit?: string,
   ): OracleResponse => ({
     id: id ?? `openrouter-${Date.now()}`,
-    status: "completed",
+    status: limit ? "incomplete" : "completed",
+    ...(limit && { incomplete_details: { reason: limit } }),
     output_text: [text],
     output: [{ type: "text", text }],
-    usage: {
-      input_tokens: usage?.prompt_tokens ?? 0,
-      output_tokens: usage?.completion_tokens ?? 0,
-      reasoning_tokens: usage?.completion_tokens_details?.reasoning_tokens,
-      total_tokens: usage?.total_tokens ?? 0,
+    usage: usage && {
+      input_tokens: usage.prompt_tokens,
+      input_tokens_details: usage.prompt_tokens_details,
+      output_tokens: usage.completion_tokens,
+      reasoning_tokens: usage.completion_tokens_details?.reasoning_tokens,
+      total_tokens: usage.total_tokens,
     },
   });
 
@@ -175,12 +189,16 @@ function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
     const streaming = { ...adaptRequest(body), stream: true as const };
     let finalUsage: ChatCompletion["usage"] | undefined;
     let finalId: string | undefined;
+    let limit: string | undefined;
     let aggregated = "";
 
     async function* iterator() {
       const completion = await instance.chat.completions.create(streaming);
+      let receivedChunk = false;
       for await (const chunk of completion) {
+        receivedChunk = true;
         finalId = chunk.id ?? finalId;
+        limit ??= claudeLimit(body.model, chunk.choices?.[0]);
         const delta = chunk.choices?.[0]?.delta?.content ?? "";
         if (delta) {
           aggregated += delta;
@@ -189,6 +207,11 @@ function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
         if (chunk.usage) {
           finalUsage = chunk.usage;
         }
+      }
+      if (!receivedChunk) {
+        throw new Error(
+          "Gateway returned no chat completion chunks. Check that it supports streaming.",
+        );
       }
     }
 
@@ -199,7 +222,11 @@ function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
         return gen;
       },
       async finalResponse(): Promise<OracleResponse> {
-        return adaptResponse(finalId, aggregated, finalUsage);
+        // A caller may ask for the final answer before reading any deltas.
+        for await (const _ of gen) {
+          /* drain the remaining chunks */
+        }
+        return adaptResponse(finalId, aggregated, finalUsage, limit);
       },
     };
   };
@@ -213,6 +240,7 @@ function buildOpenRouterCompletionClient(instance: OpenAI): ClientLike {
       response.id,
       response.choices?.[0]?.message?.content ?? "",
       response.usage,
+      claudeLimit(body.model, response.choices?.[0]),
     );
   };
 

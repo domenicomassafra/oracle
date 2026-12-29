@@ -228,8 +228,8 @@ function resolveCurrentModelAlias(normalized: string): ModelName | undefined {
   if (normalized === "claude") return DEFAULT_CLAUDE_MODEL;
   if (normalized === "gemini") return DEFAULT_GEMINI_MODEL;
   const aliases: Record<string, ModelName> = {
-    sonnet: "claude-sonnet-5-5",
-    opus: "claude-opus-5-5",
+    sonnet: "claude-sonnet-5-6",
+    opus: DEFAULT_CLAUDE_MODEL,
     haiku: "claude-haiku-5-5",
     fable: "claude-fable-5-2",
     "claude-sonnet-4-6": "claude-4.6-sonnet",
@@ -400,6 +400,8 @@ export function inferModelFromLabel(modelValue: string): ModelName {
   if (normalized.includes("/")) {
     return normalized as ModelName;
   }
+  if (normalized === "claude" || normalized === "opus") return "claude-opus-5-5";
+  if (normalized === "sonnet") return "claude-sonnet-5-5";
   const currentAlias = resolveCurrentModelAlias(normalized);
   if (currentAlias) return currentAlias;
   // gpt-6 / gpt-6-pro / latest: ChatGPT's GPT-6 Astra model. The browser-only -pro alias

@@ -135,7 +135,12 @@ describe("Claude genuine HTTP/SSE streaming", () => {
       status: "completed",
       output_text: ["Hello world"],
       output: [{ type: "text", text: "Hello world" }],
-      usage: { input_tokens: 13, output_tokens: 7, total_tokens: 20 },
+      usage: {
+        input_tokens: 13,
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0, cache_write_1h_tokens: 0 },
+        output_tokens: 7,
+        total_tokens: 20,
+      },
     });
     expect(requests).toEqual([
       {

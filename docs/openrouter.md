@@ -17,6 +17,8 @@ export OPENROUTER_TITLE="Oracle CLI"
 
 ## Models
 
+Oracle maps built-in Claude 5 models to OpenRouter’s dotted versions on this route. For example, `--model sonnet` sends `anthropic/claude-sonnet-5.6` to OpenRouter and `claude-sonnet-5-6` to Anthropic. Explicit 5.5 selections keep their version. Haiku retains its [100,000-token default budget](anthropic.md#limits-and-cost).
+
 - `--model` accepts any OpenRouter model id, e.g. `minimax/minimax-m2`, `z-ai/glm-4.6`, `openai/gpt-4o-mini`.
 - `--models` can mix first‑party and OpenRouter ids:  
   `oracle --engine api --models "gpt-6.2-astra,minimax/minimax-m2,z-ai/glm-4.6,claude-opus-5-5" -p "Summarize..."`.

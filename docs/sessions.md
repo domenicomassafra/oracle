@@ -10,13 +10,16 @@ Every Oracle run gets an id, a slug, and a folder. You can list runs, render the
 ```
 ~/.oracle/sessions/<id>/
 ├── meta.json                # status, model(s), cost, lineage
-├── prompt.md                # assembled bundle (what was sent)
-├── response.md              # the model's answer (when complete)
-├── log.jsonl                # per-event log
+├── output.log               # terminal output, including the answer
+├── models/                  # per-model metadata and logs
 └── artifacts/               # browser-only: transcript, generated images/files, deep-research-report.md
 ```
 
 Override the root with `ORACLE_HOME_DIR=/some/path`.
+
+`oracle session <id> --path` lists `meta.json` as the request path for modern sessions. Read its `options` field for the saved prompt and file patterns. Older sessions may have a separate `request.json`.
+
+New session summaries count the files selected after expanding globs and exclusions. A bundle counts as its original files. Older sessions only saved the input patterns, so replay retains their original pattern count. Use `--write-output` to save a separate answer file.
 
 ## Listing
 
@@ -132,7 +135,7 @@ Background support follows the selected model's provider metadata. Use `--backgr
 oracle status --clear --hours 168   # delete sessions older than a week
 ```
 
-`--clear` is destructive — preview without it first. Sessions are local files, so `rm -rf ~/.oracle/sessions/<id>` works too.
+`--clear` is destructive — preview without it first. Cleanup applies across models. Both `status` and `session` reject `--clear` with `--model` to avoid deleting sessions outside a filtered listing. Sessions are local files, so `rm -rf ~/.oracle/sessions/<id>` works too.
 
 ## Stale / zombie detection
 
