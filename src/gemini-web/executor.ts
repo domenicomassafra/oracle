@@ -156,27 +156,6 @@ async function loadGeminiCookiesFromCDP(
     log?.("[gemini-web] Navigating to the configured Gemini account for sign-in/cookie capture...");
     await Page.navigate({ url: buildGeminiAppUrl(authuser) });
     await delay(2_000);
-    if (authuser) {
-      if (
-        !Runtime ||
-        typeof Runtime.enable !== "function" ||
-        typeof Runtime.evaluate !== "function"
-      ) {
-        throw new Error(
-          "Chrome Runtime domain unavailable to verify the configured Gemini account.",
-        );
-      }
-      await Runtime.enable();
-      const { result } = await Runtime.evaluate({
-        expression: "location.href",
-        returnByValue: true,
-      });
-      if (typeof result?.value !== "string") {
-        throw new Error("Gemini did not expose its resolved account URL.");
-      }
-      resolveGeminiAccountPathPrefix(result.value, authuser);
-    }
-
     const pollTimeoutMs = 5 * 60_000;
     const pollIntervalMs = 2_000;
     const deadline = Date.now() + pollTimeoutMs;
@@ -188,6 +167,29 @@ async function loadGeminiCookiesFromCDP(
       cookieMap = buildGeminiCookieMap(cookies);
 
       if (hasRequiredGeminiCookies(cookieMap)) {
+        // Checked only after sign-in: signed out, Google redirects away from the app.
+        if (authuser) {
+          await Page.navigate({ url: buildGeminiAppUrl(authuser) });
+          await delay(2_000);
+          if (
+            !Runtime ||
+            typeof Runtime.enable !== "function" ||
+            typeof Runtime.evaluate !== "function"
+          ) {
+            throw new Error(
+              "Chrome Runtime domain unavailable to verify the configured Gemini account.",
+            );
+          }
+          await Runtime.enable();
+          const { result } = await Runtime.evaluate({
+            expression: "location.href",
+            returnByValue: true,
+          });
+          if (typeof result?.value !== "string") {
+            throw new Error("Gemini did not expose its resolved account URL.");
+          }
+          resolveGeminiAccountPathPrefix(result.value, authuser);
+        }
         log?.(`[gemini-web] Extracted ${Object.keys(cookieMap).length} Gemini cookie(s) via CDP.`);
         return { cookieMap, warnings: [] };
       }

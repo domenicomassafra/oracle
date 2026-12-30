@@ -677,6 +677,31 @@ export function readLatestGrokAnswer(nodes: Element[]): string {
   return lines.join("\n").trim();
 }
 
+/** True while Grok still offers to stop the answer it is writing. */
+function grokIsGeneratingInPage(): boolean {
+  return Array.from(document.querySelectorAll("button")).some((button) =>
+    /^(stop|interrompi|ferma)( |$)/i.test(button.getAttribute("aria-label") ?? ""),
+  );
+}
+
+/** An answer is final after 5 s unchanged with nothing generating; a cut answer is an error. */
+export async function waitForStableAnswer(
+  read: () => Promise<{ text: string; generating: boolean }>,
+  timeoutMs: number,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let previous = "";
+  let since = Date.now();
+  while (Date.now() < deadline) {
+    const { text, generating } = await read();
+    if (generating || !text || text !== previous) since = Date.now();
+    else if (Date.now() - since >= 5_000) return text;
+    previous = text;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error("Grok answer was still changing at the timeout; refusing a truncated answer.");
+}
+
 async function submitGrok(page: Page, prompt: string, timeoutMs: number): Promise<string> {
   await closeGrokOverlays(page);
   // A fresh tab takes seconds to hydrate the SPA composer; never race it with a fixed sleep.
@@ -724,16 +749,13 @@ async function submitGrok(page: Page, prompt: string, timeoutMs: number): Promis
     { timeout: timeoutMs },
     initialCount,
   );
-  let previous = "";
-  let stable = 0;
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const current = await page.$$eval('[data-testid="assistant-message"]', readLatestGrokAnswer);
-    stable = current && current === previous ? stable + 1 : 0;
-    if (stable >= 2) return current;
-    previous = current;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return previous;
+  return waitForStableAnswer(
+    async () => ({
+      text: await page.$$eval('[data-testid="assistant-message"]', readLatestGrokAnswer),
+      generating: await page.evaluate(grokIsGeneratingInPage),
+    }),
+    timeoutMs,
+  );
 }
 
 export function createProviderWebExecutor(): (

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (fork)
+
+- Gemini manual login waits for sign-in before checking the configured account.
+- Grok web answers are no longer cut after 15 seconds or at the first pause.
+- The single ChatGPT Retry click on a delivery timeout now gets 10 seconds to take effect.
+- A frozen ChatGPT tab can no longer hang tab lookups (from upstream #700).
+
 ## 0.28.0 - 2026-12-23
 
 **Highlights:** Claude now defaults to Opus 5.6 and Sonnet 5.6. To stay on 5.5, use `--model claude-opus-5-5` or `--model claude-sonnet-5-5`.

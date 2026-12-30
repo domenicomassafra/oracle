@@ -1196,12 +1196,16 @@ function buildAssistantExtractor(functionName: string): string {
       });
       const retryVisible = Boolean(retryButton);
       if (isAssistantTurnUiError(text, retryVisible) && !readRetryThinkingActivity().strong) {
-        // One click on Riprova for a delivery timeout; if it comes back, fail with the error.
+        // One click on Riprova for a delivery timeout; if it is still there 10 s later, fail.
         const retryKey = String(turnId || index);
-        if (isMessageDeliveryTimeout(text) && window.__oracleRetryClicked !== retryKey) {
-          window.__oracleRetryClicked = retryKey;
-          dispatchClickSequence(retryButton);
-          return null;
+        if (isMessageDeliveryTimeout(text)) {
+          if (window.__oracleRetryClicked?.key !== retryKey) {
+            window.__oracleRetryClicked = { key: retryKey, at: Date.now() };
+            dispatchClickSequence(retryButton);
+            return null;
+          }
+          // The error stays on screen for a moment while ChatGPT restarts the turn.
+          if (Date.now() - window.__oracleRetryClicked.at < 10_000) return null;
         }
         return { text, html, messageId, turnId, turnIndex: index, uiError: 'temporary_unavailable' };
       }

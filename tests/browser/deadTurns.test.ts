@@ -85,15 +85,20 @@ describe("message delivery timeout (Italian UI)", () => {
     expect(isAssistantTurnUiErrorText(text, false)).toBe(false);
     expect(isAssistantTurnUiErrorText(`Ecco: "${text}"`, true)).toBe(false);
   });
-  test("clicks Riprova once, then reports the explicit error", async () => {
+  test("clicks Riprova once, waits, then reports the explicit error", async () => {
+    vi.useFakeTimers();
     const { document, clicks } = page(text, ["Riprova"]);
     const runtime = runtimeFor(document);
     expect(await readAssistantSnapshot(runtime)).toBeNull();
     expect(clicks).toEqual(["Riprova"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await readAssistantSnapshot(runtime)).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(await readAssistantSnapshot(runtime)).toMatchObject({
       uiError: "temporary_unavailable",
     });
     expect(clicks).toEqual(["Riprova"]);
+    vi.useRealTimers();
   });
   test("a normal answer is left alone", async () => {
     const { document, clicks } = page("Ecco la risposta.", ["Riprova"]);

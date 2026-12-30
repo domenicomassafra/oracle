@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   readLatestGrokAnswer,
+  waitForStableAnswer,
   resolveClaudeEffort,
   resolveProviderWebTarget,
   selectClaudeModel,
@@ -418,6 +419,33 @@ describe("Grok answer extraction", () => {
       ] as never),
     ).toBe("OK-1040-GROK");
     expect(readLatestGrokAnswer([{ innerText: "Grok is fine" }] as never)).toBe("Grok is fine");
+  });
+});
+
+describe("Grok answer completion", () => {
+  const run = async (
+    at: (ms: number) => { text: string; generating: boolean },
+    timeout: number,
+  ) => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const result = waitForStableAnswer(async () => at(Date.now() - start), timeout).catch(
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(timeout + 1_000);
+    vi.useRealTimers();
+    return result;
+  };
+
+  it("survives a pause and keeps reading past 15 s", async () => {
+    const at = (ms: number) => ({ text: ms < 20_000 ? "a" : "ab", generating: ms < 22_000 });
+    expect(await run(at, 60_000)).toBe("ab");
+  });
+
+  it("fails instead of returning a cut answer", async () => {
+    expect(await run((ms) => ({ text: String(ms), generating: true }), 10_000)).toMatch(
+      "truncated",
+    );
   });
 });
 
