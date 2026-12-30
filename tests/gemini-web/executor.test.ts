@@ -640,6 +640,46 @@ describe("gemini-web executor", () => {
     ).toBe(true);
   });
 
+  it("waits for a manual sign-in before checking the configured account", async () => {
+    await setGeminiAuthuserConfig("work@example.com");
+    let signedIn = false;
+    const getCdpCookies = vi.fn(async () => {
+      const cookies = signedIn ? requiredGeminiCookies() : [];
+      signedIn = true;
+      return { cookies };
+    });
+    connectWithNewTab.mockResolvedValueOnce({
+      targetId: "signed-out",
+      client: {
+        Runtime: {
+          enable: vi.fn(async () => undefined),
+          evaluate: vi.fn(async () => ({
+            result: {
+              value: signedIn
+                ? "https://gemini.google.com/u/1/app"
+                : "https://accounts.google.com/signin",
+            },
+          })),
+        },
+        Network: { enable: vi.fn(async () => undefined), getCookies: getCdpCookies },
+        Page: {
+          enable: vi.fn(async () => undefined),
+          navigate: vi.fn(async () => ({ frameId: "f-1" })),
+        },
+        close: vi.fn(async () => undefined),
+      },
+    });
+    const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
+    await createGeminiWebExecutor({})({
+      prompt: "hello",
+      model: "gemini-3.1-pro",
+      attachments: [],
+      config: { manualLogin: true, keepBrowser: false },
+    });
+    expect(getCdpCookies).toHaveBeenCalledTimes(2);
+    expect(runGeminiWebWithFallback).toHaveBeenCalled();
+  });
+
   it("opens the configured Google account in Gemini DOM mode", async () => {
     await setGeminiAuthuserConfig("work@example.com");
     const { createGeminiWebExecutor } = await import("../../src/gemini-web/executor.js");
